@@ -1,0 +1,43 @@
+import Foundation
+func expectFailure(_ block:() throws -> Void) {
+    do {try block(); fatalError("unexpected success")} catch {}
+}
+@main struct StorageTests {
+    static func main() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        for count in 499...501 {
+            let folder=root.appendingPathComponent("\(count)")
+            let r=try LocalRepository(directory:folder)
+            var w=WorkspaceData()
+            w.items=(0..<count).map{PendingItem(title:"测试'\($0)",dueDay:nil)}
+            w.selectedItemID=w.items.last!.id
+            let bytes=try JSONEncoder().encode(w)
+            try bytes.write(to:r.legacyURL)
+            let actual=try r.load(), backup=try Data(contentsOf:folder.appendingPathComponent("legacy.backup"))
+            precondition(actual==w && backup==bytes)
+            let db=try Database(r.fileURL)
+            try db.run("CREATE TRIGGER fail BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT,'fail'); END")
+            var changed=w
+            changed.items[0].title="不同"
+            expectFailure{try r.save(changed)}
+            let same=try r.load()
+            precondition(same==w)
+            try db.run("DROP TRIGGER fail")
+            try r.save(changed)
+            let rows=try db.run("SELECT kind,count(*) FROM events GROUP BY kind ORDER BY kind")
+            precondition(rows==[["baseline","\(count)"],["edited","1"]])
+            r.close()
+            let next=try LocalRepository(directory:folder)
+            let persisted=try next.load()
+            precondition(persisted==changed)
+            try db.run("PRAGMA user_version=99")
+            expectFailure{_ = try next.load()}
+            try Data("broken".utf8).write(to:r.fileURL)
+            expectFailure{_ = try next.load()}
+            try FileManager.default.removeItem(at:r.fileURL)
+            expectFailure{_ = try next.load()}
+            print("PASS",count,"migration equality, backup, rollback, retry, reopen, future/corrupt/missing refused")
+        }
+    }
+}
