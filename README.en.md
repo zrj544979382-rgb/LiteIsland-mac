@@ -4,7 +4,7 @@
 
 Hover to see what's urgent. Click to open the full list, check something off and get back to work. On a display without a notch, a small progress ring takes its place.
 
-[Download preview](https://github.com/zrj544979382-rgb/LiteIsland-mac/releases/tag/v0.2.0) · [60-second demo](media/LiteIsland.mp4) · [中文](README.md)
+[Download preview](https://github.com/zrj544979382-rgb/LiteIsland-mac/releases/tag/v0.2.0) · [Download 60-second demo · MP4 5.5 MB](https://raw.githubusercontent.com/zrj544979382-rgb/LiteIsland-mac/main/media/LiteIsland.mp4) · [中文](README.md)
 
 ![Opening LiteIsland and checking off the homepage copy task](media/action.gif)
 

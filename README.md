@@ -4,7 +4,7 @@
 
 轻岛把今天的待办放在 Mac 屏幕顶部。悬停看最紧要的两件事，点开处理，收起后继续手上的工作。没有刘海的外接屏也能用。
 
-[下载预览版](https://github.com/zrj544979382-rgb/LiteIsland-mac/releases/tag/v0.2.0) · [60 秒演示](media/LiteIsland.mp4) · [图文指南](GUIDE.md) · [English](README.en.md)
+[下载预览版](https://github.com/zrj544979382-rgb/LiteIsland-mac/releases/tag/v0.2.0) · [下载 60 秒演示 · MP4 5.5 MB](https://raw.githubusercontent.com/zrj544979382-rgb/LiteIsland-mac/main/media/LiteIsland.mp4) · [图文指南](GUIDE.md) · [English](README.en.md)
 
 ![轻岛从顶部展开，勾选确认首页文案后，进度从零变成六分之一](media/action.gif)
 
