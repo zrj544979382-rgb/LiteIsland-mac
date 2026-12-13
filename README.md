@@ -12,6 +12,12 @@
 
 下载 DMG 与校验文件，按[安装说明](GUIDE.md#安装与更新)校验后拖入 Applications。预览版仅作临时签名，未获 Apple 公证，系统可能阻止打开。请只运行一个版本。
 
+## 60 秒看完轻岛
+
+点击下方封面下载演示视频，看看怎样从屏幕顶部展开待办、勾选任务，再找回已完成的记录。
+
+[![60 秒看完轻岛 · MP4 · 5.5 MB](media/cover.png)](https://raw.githubusercontent.com/zrj544979382-rgb/LiteIsland-mac/main/media/LiteIsland.mp4)
+
 ## 今天先做哪件事？
 
 点任务标题修改内容，点右侧优先级调整顺序。红色 P0 最紧急，黄色 P1 正常推进，蓝色 P2 可以稍后再做。勾掉一项，进度和剩余任务的紧急程度就跟着变。

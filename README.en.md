@@ -12,6 +12,12 @@ Hover to see what's urgent. Click to open the full list, check something off and
 
 Download both files from the release and run `shasum -a 256 -c LiteIsland-0.2.0-arm64.dmg.sha256` in the download folder. Open the verified DMG and drag LiteIsland into Applications. The preview is ad hoc signed and not notarized. macOS may block it. Run only one copy at a time. Optional daily update checks open a download link on request.
 
+## LiteIsland in 60 seconds
+
+Click the cover to download the demo. See how to open the panel, finish a task and find it again.
+
+[![LiteIsland in 60 seconds · MP4 · 5.5 MB](media/cover.png)](https://raw.githubusercontent.com/zrj544979382-rgb/LiteIsland-mac/main/media/LiteIsland.mp4)
+
 ## What's left today?
 
 Click a title to edit it. Click its priority to cycle between urgent (red), normal (yellow) and later (blue). The progress arc responds to the highest remaining priority. Today includes overdue tasks.
