@@ -28,6 +28,7 @@ final class GlassPanel: NSPanel {
     private var pollTimer: Timer?
     private var leaveWork: DispatchWorkItem?
     private var monitors: [Any]=[]
+    private var ideaKey: EventHotKeyRef?
     private var hotKey: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
     private var statusItem: NSStatusItem?
@@ -101,7 +102,9 @@ final class GlassPanel: NSPanel {
             if event.type != .keyDown && event.window !== self.panel && self.machine.state == .expanded {self.send(.dismiss)}
             return event
         }!)
-        if let global=NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown],handler:{[weak self] _ in
+        // A click in another app must not dismiss a scripted test midway through a gesture.
+        if !selfTesting || CommandLine.arguments.contains("--order-preview"),
+           let global=NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown],handler:{[weak self] _ in
             Task { @MainActor in if self?.machine.state == .expanded {self?.send(.dismiss)} }
         }) {monitors.append(global)}
         screenObserver=NotificationCenter.default.addObserver(forName:NSApplication.didChangeScreenParametersNotification,object:nil,queue:.main){[weak self] _ in
@@ -109,11 +112,15 @@ final class GlassPanel: NSPanel {
         }
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification, NSWorkspace.activeSpaceDidChangeNotification] {
             let observer = NSWorkspace.shared.notificationCenter.addObserver(forName:name,object:nil,queue:.main) { [weak self] _ in
-                Task { @MainActor in self?.updateScreen() }
+                Task { @MainActor in
+                    self?.updateScreen()
+                    if name == NSWorkspace.didWakeNotification {self?.workspace.rollDay()}
+                }
             }
             workspaceObservers.append(observer)
         }
         createMenu();registerHotKey();refresh()
+        if !selfTesting {workspace.rollDay();lastDay=DayKey.key(workspace.now(),timeZone:workspace.timeZone)}
         if !selfTesting {
             pollTimer=Timer.scheduledTimer(withTimeInterval:1.0/12.0,repeats:true){[weak self] _ in
                 Task { @MainActor in self?.pollPointer() }
@@ -128,9 +135,10 @@ final class GlassPanel: NSPanel {
         let previous=machine.state
         if (event == .dismiss || event == .toggle && previous == .expanded),!workspace.flushPendingInput(){return}
         if event == .click && previous != .expanded{workspace.selectSection(.tasks);if workspace.data.edit==nil && !workspace.data.draft.open {workspace.selectRange(.today)}}
+        if event == .click && previous != .expanded && workspace.unread {workspace.openDaily()}
         machine.send(event)
         guard previous != machine.state else{return}
-        if machine.state != .expanded {model.reorder.cancel();workspace.searching=false}
+        if machine.state != .expanded {workspace.page=nil;model.reorder.cancel();workspace.searching=false}
         dwell = DisplayDwell()
         if machine.state == .compact, pinnedID != nil, let target = pinnedScreen(in:screenProvider()),
            target.stableDisplayID != screen.stableDisplayID {
@@ -155,10 +163,12 @@ final class GlassPanel: NSPanel {
             let day=DayKey.key(now,timeZone:.autoupdatingCurrent)
             let hour=Calendar.autoupdatingCurrent.component(.hour,from:now)
             if day != lastDay || hour != lastHour {
+                if !selfTesting && day != lastDay {workspace.rollDay()}
                 lastDay=day
                 lastHour=hour
                 workspace.objectWillChange.send()
             }
+            if machine.state == .preview && panel.frame != currentFrame { refresh() }
             timeRefresh=now.addingTimeInterval(2)
         }
         let point=supplied ?? NSEvent.mouseLocation
@@ -179,10 +189,14 @@ final class GlassPanel: NSPanel {
         }
         return NSBezierPath(roundedRect:panel.contentView?.bounds ?? .zero,xRadius:20,yRadius:20).contains(p) || p.y > panel.frame.height-16
     }
+    private var currentFrame: CGRect {
+        PanelGeometry.frame(state:machine.state,screen:screen.frame,notch:screen.notchMetrics.frameInScreen,
+                            previewCount:machine.state == .preview ? workspace.previewItems.count : 0)
+    }
     func refresh(){
         model.state=machine.state;model.notchWidth=screen.notchMetrics.frameInScreen.width
         panel.acceptsKey=machine.state == .expanded
-        let f=PanelGeometry.frame(state:machine.state,screen:screen.frame,notch:screen.notchMetrics.frameInScreen)
+        let f=currentFrame
         panel.setFrame(f,display:true)
         panel.contentView?.layoutSubtreeIfNeeded()
     }
@@ -334,13 +348,31 @@ final class GlassPanel: NSPanel {
     func performMenuQuitForTest(){if let menu=statusItem?.menu{menu.performActionForItem(at:menu.numberOfItems-1)}}
     func performMenuOpenForTest(){statusItem?.menu?.performActionForItem(at:0)}
     func performMenuScreenForTest(_ index:Int){statusItem?.menu?.performActionForItem(at:index+1)}
+    func openIdeas() {
+        guard !protectedInput, drag == nil else {return}
+        if machine.state != .expanded {toggleFromKey(at:NSEvent.mouseLocation)}
+        workspace.openPage(.ideas)
+        NSApp.activate()
+        panel.makeKeyAndOrderFront(nil)
+    }
     func registerHotKey(){
         var type=EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
-        let handlerStatus=InstallEventHandler(GetApplicationEventTarget(),{_,_,ref in
+        let handlerStatus=InstallEventHandler(GetApplicationEventTarget(),{_,event,ref in
             guard let ref else{return OSStatus(eventNotHandledErr)}
             let owner=Unmanaged<PanelController>.fromOpaque(ref).takeUnretainedValue()
-            MainActor.assumeIsolated{owner.toggleFromKey(at:NSEvent.mouseLocation)};return noErr
+            var key = EventHotKeyID()
+            if let event {
+                _ = GetEventParameter(event,EventParamName(kEventParamDirectObject),EventParamType(typeEventHotKeyID),nil,MemoryLayout<EventHotKeyID>.size,nil,&key)
+            }
+            let idea = key.id == 8
+            MainActor.assumeIsolated {
+                if idea {owner.openIdeas()} else {owner.toggleFromKey(at:NSEvent.mouseLocation)}
+            }
+            return noErr
         },1,&type,Unmanaged.passUnretained(self).toOpaque(),&hotKeyHandler)
+        let ideaStatus=RegisterEventHotKey(UInt32(kVK_ANSI_I),UInt32(controlKey|optionKey),EventHotKeyID(signature:0x4E543030,id:8),GetApplicationEventTarget(),0,&ideaKey)
+        if ideaStatus != noErr {model.notice="⌃⌥I 已被占用，请点击灵感"}
+        if Bundle.main.bundleIdentifier=="local.liteisland.P28Preview" && !selfTesting {return}
         let keyStatus=RegisterEventHotKey(UInt32(kVK_Space),UInt32(controlKey|optionKey),EventHotKeyID(signature:0x4E543030,id:7),GetApplicationEventTarget(),0,&hotKey)
         if handlerStatus != noErr || keyStatus != noErr {model.notice="快捷键注册失败（\(handlerStatus)/\(keyStatus)），可用菜单栏打开"}
     }
@@ -361,6 +393,7 @@ final class GlassPanel: NSPanel {
         workspaceObservers.removeAll()
         model.reorder.cancel();panel.cancelReorder=nil
         panel.dragEvent=nil
+        if let ideaKey {UnregisterEventHotKey(ideaKey)};ideaKey=nil
         if let hotKey{UnregisterEventHotKey(hotKey)};hotKey=nil
         if let hotKeyHandler{RemoveEventHandler(hotKeyHandler)};hotKeyHandler=nil
         if let statusItem{NSStatusBar.system.removeStatusItem(statusItem)};statusItem=nil

@@ -115,12 +115,33 @@ struct TaskWorkspaceView:View {
     private var emptyState:some View {
         VStack(spacing:14){Spacer();Image(systemName:"checkmark.circle").font(.system(size:34,weight:.light)).foregroundStyle(.teal.opacity(0.7));Text("这里暂时没有事项").font(.system(size:19,weight:.medium));Text("记下需要你确认、回复或决策的事").font(.system(size:13)).foregroundStyle(.secondary);Button("新建一件事"){workspace.showDraft()}.buttonStyle(.plain).foregroundStyle(.blue).uiAnchor("empty-new-task",model:panel);Spacer()}
     }
-    private var composer:some View {
+    @State private var calendarOpen=false
+    private var dueShortcuts:some View {
+        let choices=[("today","今日"),("tomorrow","明日"),("week","本周"),("weekend","本周末"),
+                     ("month","本月"),("quarter","本季度"),("year","本年"),("none","无日期")]
+        return HStack(spacing:6) {
+            Text("到期").font(.system(size:12)).foregroundStyle(.secondary)
+            ForEach(choices,id:\.0) { choice in
+                let target=DayKey.shortcut(choice.0,at:workspace.now(),zone:workspace.timeZone)
+                Button { workspace.setDraftDue(choice.0) } label: {
+                    Text(choice.1).font(.system(size:13,weight:.medium)).padding(.horizontal,10)
+                        .frame(height:30).background(.white.opacity(0.55),in:Capsule()).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(target ?? "清除日期").uiAnchor("draft-due-"+choice.0,model:panel)
+            }
+        }
+    }
+    @ViewBuilder private var composer:some View {
+        if calendarOpen {
+            TaskCalendar(workspace:workspace,panel:panel,isOpen:$calendarOpen)
+                .onDisappear { calendarOpen=false }
+        } else { formFields }
+    }
+    private var formFields:some View {
         VStack(alignment:.leading,spacing:12){
             HStack{Text(workspace.data.edit==nil ? "新事项":"编辑事项").font(.system(size:17,weight:.semibold));Spacer();Button(workspace.data.edit==nil ? "保留草稿并返回":"取消修改"){if workspace.data.edit==nil {workspace.hideDraft()} else {workspace.cancelEdit()}}.buttonStyle(.plain).font(.system(size:12)).foregroundStyle(.secondary).uiAnchor("hide-draft",model:panel)}
             TextField("接下来要处理什么？",text:Binding(get:{workspace.data.form.title},set:workspace.editDraftTitle)).textFieldStyle(.plain).font(.system(size:16)).padding(11).background(.white.opacity(0.6),in:RoundedRectangle(cornerRadius:10)).onSubmit{workspace.commitDraft()}.uiAnchor("draft-title",model:panel)
             HStack(spacing:8){ForEach(ItemKind.allCases,id:\.rawValue){kind in Button{workspace.setDraftKind(kind)}label:{Text(kind.label).font(.system(size:13,weight:.medium)).padding(.horizontal,13).padding(.vertical,8).background(color(kind).opacity(workspace.data.form.kind == kind ? 0.28:0.06),in:RoundedRectangle(cornerRadius:9))}.buttonStyle(.plain).uiAnchor("draft-kind-"+kind.rawValue,model:panel)}}
-            HStack(spacing:6){Text("到期").font(.system(size:12)).foregroundStyle(.secondary);ForEach([("today","今天"),("tomorrow","明天"),("week","本周日"),("none","无日期")],id:\.0){choice in Button{workspace.setDraftDue(choice.0)}label:{Text(choice.1).font(.system(size:12)).padding(.horizontal,10).padding(.vertical,6).background(.white.opacity(0.4),in:Capsule())}.buttonStyle(.plain).uiAnchor("draft-due-"+choice.0,model:panel)};Spacer();Text(workspace.data.form.dueDay ?? "收件箱").font(.system(size:11)).foregroundStyle(.secondary)}
+            dueShortcuts
             HStack(spacing:8){
                 Text("优先级").font(.caption)
                 ForEach(Priority.allCases,id:\.rawValue){level in
@@ -130,10 +151,15 @@ struct TaskWorkspaceView:View {
                     }.buttonStyle(.plain).uiAnchor("draft-"+level.label,model:panel)
                 }
                 Spacer()
-                DatePicker("指定日期",selection:Binding(get:{
-                    let fmt=DateFormatter();fmt.locale=Locale(identifier:"en_US_POSIX");fmt.dateFormat="yyyy-MM-dd"
-                    return fmt.date(from:workspace.data.form.dueDay ?? "") ?? workspace.now()
-                },set:workspace.setDay),displayedComponents:.date).fixedSize()
+                Button { calendarOpen=true } label: {
+                    HStack(spacing:8) {
+                        Label("指定日期",systemImage:"calendar")
+                        Text(workspace.data.form.dueDay ?? "无日期").monospacedDigit()
+                        Image(systemName:"chevron.down").font(.caption)
+                    }.font(.system(size:13,weight:.medium)).padding(.horizontal,12).frame(height:32)
+                        .background(.white.opacity(0.6),in:RoundedRectangle(cornerRadius:10))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).uiAnchor("date-open",model:panel)
             }
             Text("背景 / 下一步（可选）").font(.system(size:12)).foregroundStyle(.secondary)
             TextEditor(text:Binding(get:{workspace.data.form.context},set:workspace.editDraftContext)).font(.system(size:14)).scrollContentBackground(.hidden).padding(8).frame(minHeight:44,maxHeight:72).background(.white.opacity(0.45),in:RoundedRectangle(cornerRadius:10)).uiAnchor("draft-context",model:panel)
@@ -164,6 +190,7 @@ struct NotesWorkspaceView:View {
                     HStack(spacing:5){Button{workspace.selectNote(note.id)}label:{Text(note.displayTitle).font(.system(size:12,weight:note.id==workspace.data.selectedNoteID ? .semibold:.regular)).lineLimit(1).frame(maxWidth:100)}.buttonStyle(.plain).uiAnchor("note-tab-"+note.id.uuidString,model:panel)
                     Button{workspace.archiveNote(note.id)}label:{Image(systemName:"xmark").font(.system(size:9))}.buttonStyle(.plain).foregroundStyle(.secondary).help("关闭标签，正文仍保留在历史").uiAnchor("note-close-"+note.id.uuidString,model:panel)}.padding(.horizontal,9).padding(.vertical,8).background(note.id==workspace.data.selectedNoteID ? .white.opacity(0.7):.white.opacity(0.2),in:RoundedRectangle(cornerRadius:8))
                 }}}
+                Button("灵感 ⌃⌥I"){workspace.openPage(.ideas)}.buttonStyle(.plain).foregroundStyle(.teal)
                 Button{workspace.newNote()}label:{Image(systemName:"plus")}.buttonStyle(.plain).uiAnchor("new-note",model:panel)
                 Button(workspace.showingHistory ? "返回":"历史"){workspace.toggleNoteHistory()}.buttonStyle(.plain).font(.system(size:12)).foregroundStyle(.blue).uiAnchor("note-history",model:panel)
             }
@@ -235,5 +262,81 @@ private struct TaskSearchView:View {
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
         .onAppear{focused=true}.onChange(of:query){_,_ in expanded=nil}
+    }
+}
+
+private struct TaskCalendar:View {
+    @ObservedObject var workspace:WorkspaceModel
+    @ObservedObject var panel:PanelModel
+    @Binding var isOpen:Bool
+    @State private var offset=0
+
+    private var calendar:Calendar {
+        var calendar=Calendar(identifier:.gregorian)
+        calendar.timeZone=workspace.timeZone
+        return calendar
+    }
+    private var month:Date {
+        let c=calendar
+        let fields=workspace.data.form.dueDay?.split(separator:"-").compactMap { Int($0) } ?? []
+        let base=fields.count==3 ? c.date(from:DateComponents(year:fields[0],month:fields[1],day:1)) : nil
+        let first=base ?? c.dateInterval(of:.month,for:workspace.now())?.start ?? workspace.now()
+        return c.date(byAdding:.month,value:offset,to:first) ?? first
+    }
+    private func arrow(_ delta:Int,_ icon:String,_ id:String,_ hint:String)->some View {
+        Button { offset+=delta } label: {
+            Image(systemName:icon).frame(width:36,height:32).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(hint).help(hint).uiAnchor("date-"+id,model:panel)
+    }
+    var body:some View {
+        let c=calendar, first=month
+        let start=(c.component(.weekday,from:first)+5)%7
+        let count=c.range(of:.day,in:.month,for:first)?.count ?? 0
+        let today=DayKey.key(workspace.now(),timeZone:workspace.timeZone)
+        VStack(spacing:10) {
+            HStack {
+                Label("指定日期",systemImage:"calendar").font(.headline)
+                Text(workspace.data.form.dueDay ?? "无日期").foregroundStyle(.secondary)
+                Spacer()
+                Button("取消"){isOpen=false}.uiAnchor("date-cancel",model:panel)
+            }
+            HStack(spacing:6) {
+                arrow(-12,"chevron.backward.2","prev-year","上一年")
+                arrow(-1,"chevron.left","prev","上个月")
+                Text(String(format:"%04d 年 %d 月",c.component(.year,from:first),c.component(.month,from:first)))
+                    .font(.system(size:18,weight:.semibold)).frame(width:164)
+                arrow(1,"chevron.right","next","下个月")
+                arrow(12,"chevron.forward.2","next-year","下一年")
+            }
+            VStack(spacing:4) {
+                HStack(spacing:4) {
+                    ForEach(["一","二","三","四","五","六","日"],id:\.self) { label in
+                        Text(label).frame(maxWidth:.infinity).foregroundStyle(.secondary)
+                    }
+                }.padding(.bottom,4)
+                ForEach(0..<6,id:\.self) { row in
+                    HStack(spacing:4) {
+                        ForEach(0..<7,id:\.self) { col in
+                            let index=row*7+col-start
+                            if index>=0 && index<count,let date=c.date(byAdding:.day,value:index,to:first) {
+                                dayButton(date,index+1,today)
+                            } else { Color.clear.frame(maxWidth:.infinity) }
+                        }
+                    }.frame(height:34)
+                }
+            }.padding(12).background(.white.opacity(0.4),in:RoundedRectangle(cornerRadius:16))
+            Spacer(minLength:0)
+        }
+    }
+    private func dayButton(_ date:Date,_ number:Int,_ today:String)->some View {
+        let key=DayKey.key(date,timeZone:workspace.timeZone)
+        let selected=key==workspace.data.form.dueDay
+        return Button { workspace.setDay(date);isOpen=false } label: {
+            Text(String(number)).font(.system(size:14,weight:selected ? .bold:.medium))
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+                .background(Color.teal.opacity(selected ? 0.32:0),in:RoundedRectangle(cornerRadius:10))
+                .overlay { RoundedRectangle(cornerRadius:10).stroke(Color.teal.opacity(key==today ? 0.9:0)) }
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(key).uiAnchor("day-"+key,model:panel)
     }
 }

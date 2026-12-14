@@ -126,6 +126,9 @@ struct PanelView: View {
                     .overlay(shape.stroke(.white.opacity(0.8),lineWidth:1))
             }
         }
+        .overlay {
+            if workspace.unread && model.state == .compact {DailyGlow().allowsHitTesting(false)}
+        }
         .contentShape(NotchedGlass(notchWidth:model.notchWidth))
         .onTapGesture { if model.state != .expanded { model.send(.click) } }
         .environment(\.colorScheme,.light)
@@ -168,40 +171,77 @@ struct PanelView: View {
             if workspace.progress.complete {
                 Text(workspace.scene.message).font(.system(size:16,weight:.medium))
             } else {
-                ForEach(workspace.todayItems.prefix(2)) {item in
-                    HStack {
-                        Text(item.level.label).font(.caption).foregroundStyle(item.level.ink)
-                        Text(item.title).font(.system(size:14,weight:.medium)).lineLimit(1)
-                        Spacer()
-                    }.padding(.horizontal,12).padding(.vertical,5)
-                    .background(item.level.tint.opacity(0.15),in:RoundedRectangle(cornerRadius:9))
+                let rows=workspace.previewItems
+                if rows.isEmpty {
+                    Text("暂时没有待处理事项")
+                } else {
+                    ScrollView {
+                        VStack(spacing:6) {
+                            ForEach(rows) { item in
+                                HStack(spacing:8) {
+                                    Text(item.level.label).font(.caption).foregroundStyle(item.level.ink)
+                                    Text(item.title).font(.system(size:14,weight:.medium))
+                                        .fixedSize(horizontal:false,vertical:true)
+                                    Spacer(minLength:0)
+                                }
+                                .padding(.horizontal,12).padding(.vertical,5).frame(minHeight:32)
+                                .background(item.level.tint.opacity(0.15),in:RoundedRectangle(cornerRadius:9))
+                                .uiAnchor("peek-"+item.id.uuidString,model:model)
+                            }
+                        }
+                    }
+                    .id(rows.first?.id)
                 }
-                if workspace.todayItems.isEmpty {Text("暂时没有待处理事项")}
             }
-            HStack {Spacer();Button {model.send(.click)} label:{Label("展开全部",systemImage:"chevron.down").font(.system(size:14,weight:.medium))}.buttonStyle(.plain).foregroundStyle(.blue).accessibilityIdentifier("expand-all").uiAnchor("expand-all",model:model);Spacer()}
+            HStack {Spacer();Button {model.send(.click)} label:{Label("展开全部",systemImage:"chevron.down").font(.system(size:14,weight:.medium))}.buttonStyle(.plain).foregroundStyle(.blue).accessibilityIdentifier("expand-all").uiAnchor("expand-all",model:model);Spacer()}.padding(.bottom,14)
         }
+    }
+    private func navigationTab(_ title:String,_ id:String,_ selected:Bool,
+                               unread:Bool=false,action:@escaping ()->Void)->some View {
+        Button(action:action) {
+            Text(title)
+                .font(.system(size:15,weight:selected ? .semibold:.regular))
+                .foregroundStyle(ink)
+                .lineLimit(1)
+                .padding(.horizontal,12).padding(.vertical,9)
+                .background(selected ? Color.white.opacity(0.65):.clear,in:RoundedRectangle(cornerRadius:11))
+                .overlay(alignment:.topTrailing) {
+                    if unread {
+                        Circle().fill(Color(red:0.93,green:0.70,blue:0.25))
+                            .frame(width:6,height:6).padding(4).allowsHitTesting(false)
+                    }
+                }
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityIdentifier(id)
+            .accessibilityAddTraits(selected ? .isSelected:[])
+            .uiAnchor(id,model:model)
     }
     private var expanded: some View {
         VStack(spacing:12) {
             HStack(spacing:8) {
                 if workspace.settingsOpen {
-                    Button {workspace.showingUpdates=false;workspace.showingSync=false} label:{Text("通用").padding(.horizontal,14).padding(.vertical,9).background(!workspace.showingSync && !workspace.showingUpdates ? .white.opacity(0.65):.clear,in:RoundedRectangle(cornerRadius:11))}
-                        .buttonStyle(.plain).uiAnchor("general-tab",model:model)
-                    Button {workspace.showingUpdates=false;workspace.showingSync=true} label:{Text("飞书同步").padding(.horizontal,14).padding(.vertical,9).background(workspace.showingSync ? .white.opacity(0.65):.clear,in:RoundedRectangle(cornerRadius:11))}
-                        .buttonStyle(.plain).uiAnchor("sync-tab",model:model)
-                    Button {workspace.showingSync=false;workspace.showingUpdates=true} label:{
-                        Text("版本更新").padding(.horizontal,14).padding(.vertical,9)
-                            .background(workspace.showingUpdates ? .white.opacity(0.65):.clear,in:RoundedRectangle(cornerRadius:11))
-                    }.buttonStyle(.plain).uiAnchor("update-tab",model:model)
+                    navigationTab("灵感与成果","island-prefs",workspace.page == .preferences) {
+                        workspace.openPage(.preferences)
+                    }
+                    navigationTab("通用","general-tab",workspace.page == nil && !workspace.showingSync && !workspace.showingUpdates) {
+                        workspace.page=nil;workspace.showingUpdates=false;workspace.showingSync=false
+                    }
+                    navigationTab("飞书同步","sync-tab",workspace.page == nil && workspace.showingSync) {
+                        workspace.page=nil;workspace.showingUpdates=false;workspace.showingSync=true
+                    }
+                    navigationTab("版本更新","update-tab",workspace.page == nil && workspace.showingUpdates) {
+                        workspace.page=nil;workspace.showingSync=false;workspace.showingUpdates=true
+                    }
                 } else {
                     ForEach(WorkspaceSection.allCases,id:\.rawValue){section in
-                        Button {workspace.selectSection(section)} label:{Text(section.label).font(.system(size:15,weight:!workspace.showingStats && workspace.data.selectedSection == section ? .semibold:.regular)).padding(.horizontal,14).padding(.vertical,9).background(!workspace.showingStats && workspace.data.selectedSection == section ? .white.opacity(0.65):.clear,in:RoundedRectangle(cornerRadius:11))}.buttonStyle(.plain).accessibilityIdentifier("tab-"+section.label).uiAnchor("tab-"+section.label,model:model)
+                        navigationTab(section.label,"tab-"+section.label,
+                                      workspace.page == nil && !workspace.showingStats && workspace.data.selectedSection == section) {
+                            workspace.selectSection(section)
+                        }
                     }
-                    Button {workspace.openStats()} label:{
-                        Text("统计").font(.system(size:15,weight:workspace.showingStats ? .semibold:.regular))
-                            .padding(.horizontal,14).padding(.vertical,9)
-                            .background(workspace.showingStats ? .white.opacity(0.65):.clear,in:RoundedRectangle(cornerRadius:11))
-                    }.buttonStyle(.plain).uiAnchor("stats",model:model)
+                    navigationTab("灵感","ideas",workspace.page == .ideas) {workspace.openPage(.ideas)}
+                    navigationTab("成果","daily",workspace.page == .daily,unread:workspace.unread) {workspace.openDaily()}
+                    navigationTab("统计","stats",workspace.showingStats) {workspace.openStats()}
                 }
                 Spacer()
                 Button {workspace.toggleSettings()} label:{SettingsEntry(open:workspace.settingsOpen,updates:workspace.updates)}
@@ -209,7 +249,10 @@ struct PanelView: View {
                 Button {model.send(.dismiss)} label:{Label("收起",systemImage:"chevron.up").font(.system(size:13))}.buttonStyle(.plain).accessibilityIdentifier("collapse").uiAnchor("collapse",model:model)
             }
             Divider()
-            if workspace.settingsOpen {
+            if workspace.page == .daily {DailyView(w:workspace,panel:model)}
+            else if workspace.page == .ideas {IdeaView(w:workspace,panel:model)}
+            else if workspace.page == .preferences {IslandSettings(w:workspace,panel:model)}
+            else if workspace.settingsOpen {
                 if workspace.showingUpdates {UpdatesView(model:workspace.updates,panel:model)}
                 else if workspace.showingSync {SyncView(w:workspace,panel:model)}
                 else {
@@ -226,7 +269,7 @@ struct PanelView: View {
             }
             if !workspace.error.isEmpty {HStack(alignment:.top){Text(workspace.error).font(.system(size:12)).foregroundStyle(.red).lineLimit(3).frame(maxWidth:.infinity,alignment:.leading);Button(workspace.readOnly ? "重新读取":(workspace.dirty ? "重试保存":"知道了")){if workspace.readOnly{workspace.reload()}else if workspace.dirty{_ = workspace.flush()}else{workspace.clearMessage()}}.buttonStyle(.plain).font(.system(size:12)).uiAnchor("retry-save",model:model)}}
             if !model.notice.isEmpty {Text(model.notice).font(.system(size:12)).foregroundStyle(.red).accessibilityIdentifier("notice")}
-            HStack {Text(workspace.showingStats ? "仅本机统计" : workspace.data.selectedSection == .clipboard && !workspace.settingsOpen ? "仅保存在本机" : workspace.readOnly ? "只读 · 原文件保留":(workspace.dirty ? "未保存 · 输入仍在":(!workspace.error.isEmpty ? "本次操作未完成":"已保存到本机 · 不代办外部事项")));Spacer();Text("⌃⌥ Space")}.font(.system(size:11)).foregroundStyle(.secondary).padding(.bottom,18)
+            HStack {Text(workspace.showingStats ? "仅本机统计" : workspace.data.selectedSection == .clipboard && !workspace.settingsOpen ? "仅保存在本机" : workspace.readOnly ? "只读 · 原文件保留":(workspace.dirty ? "未保存 · 输入仍在":(!workspace.error.isEmpty ? "本次操作未完成":"已保存到本机 · 不代办外部事项")));Spacer();Text(Bundle.main.bundleIdentifier=="local.liteisland.P28Preview" ? "独立预览 · ⌃⌥I":"⌃⌥ Space")}.font(.system(size:11)).foregroundStyle(.secondary).padding(.bottom,18)
         }
     }
 }

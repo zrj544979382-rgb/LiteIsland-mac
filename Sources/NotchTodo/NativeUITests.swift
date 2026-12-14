@@ -58,6 +58,223 @@ import Carbon
         func disk()->WorkspaceData? {
             return try? LocalRepository.read(Database(c.workspace.directory.appendingPathComponent("workspace.sqlite"),readOnly:true))
         }
+        if CommandLine.arguments.contains("--ai-settings-check") {
+            let w=c.workspace
+            guard w.directory.lastPathComponent.hasPrefix("test-ai-"),!w.hasSavedKey,w.data.items.isEmpty else {finish()}
+            w.reviewConfig.base="https://example.invalid/v1"
+            w.reviewConfig.model="demo"
+            c.send(.click);await settle(0.4)
+            await clickID("settings")
+            await clickID("island-prefs")
+            snapshot("ai-settings")
+            await nativeText("ai-key","synthetic")
+            await clickID("ai-save")
+            check(w.hasSavedKey && w.reviewKey=="synthetic","save shared key")
+            await clickID("ai-forget")
+            check(!w.hasSavedKey && w.reviewKey.isEmpty,"forget shared key")
+            finish()
+        }
+        if CommandLine.arguments.contains("--automation-check") {
+            let w=c.workspace
+            guard w.data.items.isEmpty,w.island.ideas.isEmpty,!w.syncStatus.enabled else{finish()}
+            w.reviewConfig.local=true
+            w.islandFetch={req in
+                let raw=String(decoding:req.httpBody!,as:UTF8.self)
+                let message=raw.contains("index") ? #"[{"index":1,"reason":"已完成交付"}]"# : "产品"
+                return try JSONSerialization.data(withJSONObject:["message":["content":message]])
+            }
+            w.toggleTags(true)
+            w.toggleRecognition(true)
+            w.toggleGreeting(true)
+            let date=Calendar.current.date(byAdding:.day,value:-1,to:w.now())!
+            let item=PendingItem(title:"示例网站已交付使用",status:.done,completedAt:date)
+            check(w.commit{$0.items=[item]},"seed simulated delivery")
+            c.send(.click)
+            await settle()
+            await clickID("daily")
+            await settle(0.4)
+            check(w.validSuggestions(w.reportDay)?.selected.first?.id==item.id && w.book.groups.isEmpty,"suggestion not auto-collected")
+            snapshot("candidate")
+            await clickID("ignore-suggestion")
+            check(w.validSuggestions(w.reportDay)?.selected.isEmpty==true,"ignore candidate")
+            await clickID("settings")
+            await clickID("island-prefs")
+            snapshot("settings")
+            check(w.page == .preferences,"open automation settings")
+            finish()
+        }
+        if CommandLine.arguments.contains("--nav-check") {
+            c.send(.click)
+            await settle(0.45)
+            let w=c.workspace
+            let ids=["tab-待我处理","tab-速记","tab-剪贴板","ideas","daily","stats"]
+            let frames=ids.compactMap{c.model.controlFrames[$0]}
+            check(frames.count==6 && frames.allSatisfy{$0.height>=34 && abs($0.height-frames[0].height)<1},"consistent six tab heights")
+            for id in ids {
+                await clickID(id)
+                let selected=w.page == .ideas ? "ideas" : w.page == .daily ? "daily" : w.showingStats ? "stats" : "tab-"+w.data.selectedSection.label
+                check(selected==id,"selected "+id)
+                if id=="ideas" || id=="daily" {snapshot("navigation-"+id)}
+            }
+            await clickID("settings")
+            await clickID("island-prefs")
+            check(w.page == .preferences,"preferences")
+            await clickID("general-tab")
+            check(w.page == nil && !w.showingSync && !w.showingUpdates,"general")
+            finish()
+        }
+        if CommandLine.arguments.contains("--daily-cold") {
+            let book=c.workspace.book
+            check(book.groups.first?.sources.count==1 && book.groups.first?.purpose=="已用于授课","cold purpose & undo")
+            check(!c.workspace.unread,"cold read state")
+            finish()
+        }
+        if CommandLine.arguments.contains("--daily-check") {
+            let w=c.workspace
+            let yesterday=Calendar.current.date(byAdding:.day,value:-1,to:w.now())!
+            let a=PendingItem(title:"课程首次交付",status:.done,completedAt:yesterday)
+            let b=PendingItem(title:"测试课件",status:.done,completedAt:yesterday.addingTimeInterval(-1))
+            check(w.commit{$0.items=[a,b]},"seed isolated")
+            w.rollDay()
+            check(w.unread,"unread on catch-up")
+            c.send(.click)
+            await settle(0.45)
+            check(w.page == .daily && !w.unread,"open unread recap")
+            await clickID("collect-"+a.id.uuidString)
+            check(w.book.groups.count==1,"collect","key=\(c.panel.isKeyWindow) active=\(NSApp.isActive) page=\(String(describing:w.page)) error=\(w.error)")
+            snapshot("daily")
+            await clickID("library")
+            await nativeText("purpose-"+(w.book.groups.first?.id.uuidString ?? ""),"已用于授课")
+            await clickID("day-back")
+            await clickID("merge-"+b.id.uuidString)
+            await clickID("merge-"+(w.book.groups.first?.id.uuidString ?? ""))
+            check(w.book.groups.first?.sources.count==2,"merge")
+            await clickID("undo-"+b.id.uuidString)
+            check(w.book.groups.first?.sources.count==1 && w.data.items==[a,b],"undo preserves tasks")
+            finish()
+        }
+        if CommandLine.arguments.contains("--ideas-check") {
+            c.openIdeas()
+            await settle(0.5)
+            check(c.panel.firstResponder is NSTextView,"idea autofocus")
+            await nativeText("idea-body","课程产品测试")
+            await escape()
+            check(disk()?.island?.draft=="课程产品测试","Esc preserved input")
+            c.openIdeas()
+            await settle()
+            await clickID("idea-save")
+            check(disk()?.island?.ideas.first?.body=="课程产品测试","captured")
+            snapshot("ideas")
+            finish()
+        }
+        if CommandLine.arguments.contains("--ideas-cold") {
+            check(c.workspace.data.island?.ideas.first?.body=="课程产品测试","idea cold start")
+            finish()
+        }
+        if CommandLine.arguments.contains("--date-check") || CommandLine.arguments.contains("--date-cold") {
+            let w=c.workspace
+            var local=Calendar(identifier:.gregorian)
+            local.timeZone=w.timeZone
+            let stamp=local.date(from:DateComponents(year:2026,month:12,day:14,hour:12))!
+            w.now={stamp}
+            if CommandLine.arguments.contains("--date-cold") {
+                check(w.data.items.count==1 && w.data.items.first?.dueDay=="2027-01-08" &&
+                      w.data.items.first?.context=="保留背景" && w.data.edit?.id==w.data.items.first?.id &&
+                      w.data.form.dueDay=="2026-12-20","P26 cold saved and separate edit restored")
+                finish()
+            }
+            c.performMenuOpenForTest();await settle(0.35)
+            await clickID("new-task")
+            w.editDraftTitle("调整授课计划");w.editDraftContext("保留背景")
+            for (key,expected) in [("none",nil),("tomorrow","2026-12-15"),("week","2026-12-18"),
+                ("weekend","2026-12-20"),("month","2026-12-31"),("quarter","2026-12-31"),
+                ("year","2026-12-31"),("today","2026-12-14")] as [(String,String?)] {
+                await clickID("draft-due-"+key)
+                check(w.data.form.dueDay==expected,"P26 "+key)
+            }
+            snapshot("shortcuts")
+            if let button=c.model.controlFrames["date-open"] {
+                for x in [button.minX+3,button.maxX-3] {
+                    await click(NSPoint(x:x,y:c.panel.frame.height-button.midY),c.panel)
+                    check(c.model.controlFrames["day-2026-12-14"] != nil,"P26 full width target")
+                    await clickID("date-cancel")
+                }
+            } else {check(false,"P26 new calendar button")}
+            await clickID("draft-due-none");await clickID("date-open");await clickID("day-2026-12-14")
+            check(w.data.form.dueDay=="2026-12-14","P26 pick today from no date")
+            await clickID("commit-task")
+            guard let id=w.data.items.first?.id else{check(false,"P26 created");finish()}
+            w.selectItem(id);await settle();await clickID("detail-edit")
+            await clickID("date-open")
+            guard c.model.controlFrames["date-next"] != nil else{check(false,"P26 calendar opens");finish()}
+            await clickID("date-next");await clickID("date-cancel")
+            check(w.data.form.dueDay=="2026-12-14","P26 dismiss unchanged")
+            await clickID("date-open")
+            check(c.model.controlFrames["day-2026-12-14"] != nil,"P26 reopen at original month")
+            await clickID("date-next-year");await clickID("date-prev-year")
+            await clickID("date-next");snapshot("calendar")
+            await clickID("day-2027-01-08")
+            check(w.data.form.dueDay=="2027-01-08" && w.data.items.first?.dueDay=="2026-12-14","P26 draft only")
+            await clickID("commit-task")
+            check(w.data.items.first?.id==id && w.data.items.first?.dueDay=="2027-01-08","P26 save same item")
+            w.editItem(id);await settle();await clickID("draft-due-none");await clickID("hide-draft")
+            check(w.data.items.first?.dueDay=="2027-01-08" && w.data.edit==nil,"P26 cancel edit")
+            w.editItem(id);await settle();await clickID("draft-due-weekend")
+            check(w.data.form.dueDay=="2026-12-20","P26 staged edit")
+            finish()
+        }
+        if CommandLine.arguments.contains("--preview-check") {
+            let w=c.workspace
+            guard w.data.items.isEmpty else {check(false,"empty fixture required");finish()}
+            let now=Date()
+            w.now={now}
+            func row(_ title:String,_ level:Priority,_ delta:Int=0)->PendingItem {
+                PendingItem(title:title,dueDay:DayKey.addingDays(delta,to:now,timeZone:w.timeZone),createdAt:now,priority:level)
+            }
+            let a=row("确认授课主题",.high,-1), b=row("安排本周计划",.high), d=row("整理课程材料",.high)
+            let normal=row("安排讨论",.normal),low=row("阅读文章",.low,-1)
+            var done=row("完成",.high);done.status = .done;done.completedAt=now
+            var inbox=row("收件",.high);inbox.dueDay=nil
+            let other=[normal,low,row("明天",.high,1),done,inbox]
+            func show(_ items:[PendingItem],order:[UUID]=[]) async {
+                c.send(.dismiss)
+                guard w.commit({data in
+                    data.items=items
+                    data.manualOrder=order.isEmpty ? nil : ["dated0":order]
+                }) else {check(false,"fixture commit",w.error);return}
+                c.send(.hoverEntered)
+                await settle(0.28)
+            }
+            func displayed()->[UUID] {
+                c.model.controlFrames.filter{$0.key.hasPrefix("peek-")}.sorted{$0.value.minY<$1.value.minY}
+                    .compactMap{UUID(uuidString:String($0.key.dropFirst(5)))}
+            }
+            await show([a,b,d]+other,order:[d.id,a.id,b.id])
+            let tall=c.panel.frame.height
+            check(tall>260,"P25 grows for three P0",String(describing:tall))
+            check(displayed()==[d.id,a.id,b.id],"P25 all and only P0")
+            snapshot("three")
+            await show([a]+other)
+            check(displayed()==[a.id],"P25 one P0 alone")
+            await show(other)
+            check(displayed()==[normal.id,low.id],"P25 fallback P1 then P2")
+            snapshot("fallback")
+            await show([low])
+            check(displayed()==[low.id],"P25 single fallback")
+            await show([])
+            check(displayed().isEmpty && !w.progress.complete,"P25 empty")
+            await show([done])
+            check(displayed().isEmpty && w.progress.complete,"P25 complete")
+            await show((0..<40).map {row("事项 \($0)",.high)})
+            check(displayed().count==40 && c.panel.frame.height<=c.screen.frame.height &&
+                  c.panel.frame.maxY==c.screen.frame.maxY,"P25 large list bounded")
+            if let r=c.model.controlFrames["expand-all"] {
+                check(r.maxY<c.panel.frame.height,"P25 footer visible")
+            }
+            await clickID("expand-all")
+            check(c.machine.state == .expanded && w.visibleItems.count==40,"P25 opens full list")
+            finish()
+        }
         if CommandLine.arguments.contains("--order-check") || CommandLine.arguments.contains("--order-cold") {
             let w=c.workspace
             let anchor=ISO8601DateFormatter().date(from:"2026-12-14T03:00:00Z")!
@@ -202,7 +419,7 @@ import Carbon
             await clickID("range-week")
             check(titles()=="HCXAB","T04 X position preserved",titles())
             await clickID("range-today")
-            check(w.todayItems.prefix(2).map(\.title)==["H","C"] && w.progress.total==4 && w.progress.done==0,"T05 preview and progress")
+            check(w.previewItems.map(\.title)==["H"] && w.progress.total==4 && w.progress.done==0,"T05 preview and progress")
             check(disk()?.items==tasks,"T07 unchanged task array")
             await clickID("item-view-"+tasks[1].id.uuidString)
             check(w.selectedItem?.title=="A" && c.model.controlFrames[handles[1]]==nil,"T03 detail")

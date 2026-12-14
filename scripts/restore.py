@@ -1,6 +1,7 @@
 """Recover a stopped workspace or daily snapshot into a NEW directory only."""
 import argparse
 import fcntl
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -26,6 +27,15 @@ with (root / "instance.lock").open("a") as lock:
             if new.execute("SELECT 1 FROM sqlite_master WHERE name='sync_session'").fetchone():
                 new.execute("DELETE FROM sync_session")
                 new.execute("DELETE FROM outbox")
+            payload = json.loads(new.execute("SELECT payload FROM workspace WHERE slot=1").fetchone()[0])
+            island = payload.get("island")
+            if island:
+                island.pop("ideaSync", None)
+                island.pop("tagsProvider", None)
+                daily = island.get("daily") or {}
+                daily.pop("provider", None)
+                daily.pop("recognizer", None)
+                new.execute("UPDATE workspace SET payload=? WHERE slot=1", (json.dumps(payload,ensure_ascii=False,separators=(",",":")),))
             if new.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                 raise SystemExit("恢复校验失败")
             print("restored tasks",new.execute("SELECT count(*) FROM tasks").fetchone()[0])

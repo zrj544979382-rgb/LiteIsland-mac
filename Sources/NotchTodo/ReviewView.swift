@@ -76,7 +76,7 @@ struct ReviewView:View {
                             .uiAnchor("review-endpoint",model:panel)
                         HStack{
                             TextField("模型名称",text:$w.reviewConfig.model)
-                            SecureField("API 密钥 · 仅本次运行",text:$w.reviewKey)
+                            Text(w.reviewKey.isEmpty ? "请到设置 → 灵感与成果配置密钥":"已使用共享密钥").font(.caption)
                         }
                     }
                 }.textFieldStyle(.roundedBorder).disabled(job != nil)

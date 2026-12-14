@@ -2,17 +2,17 @@
 
 **Keep today's tasks at the top of your Mac.**
 
-Hover to see what's urgent. Click to open the full list, check something off and get back to work. On a display without a notch, a small progress ring takes its place.
+Hover to see all P0 items due today or overdue, or the first two items if none are P0. Press Control + Option + I to capture an idea. Review completed work and choose what to keep in 成果. Click to open the full list, check something off and get back to work. On a display without a notch, a small progress ring takes its place.
 
-[Download preview](https://github.com/zrj544979382-rgb/LiteIsland-mac/releases/tag/v0.3.0) · [Download 60-second demo · MP4 5.5 MB](https://raw.githubusercontent.com/zrj544979382-rgb/LiteIsland-mac/main/media/LiteIsland.mp4) · [中文](README.md)
+[Download preview](https://github.com/zrj544979382-rgb/LiteIsland-mac/releases/tag/v0.6.0) · [Download 60-second demo · MP4 5.5 MB](https://raw.githubusercontent.com/zrj544979382-rgb/LiteIsland-mac/main/media/LiteIsland.mp4) · [中文](README.md)
 
 ![Opening LiteIsland and checking off the homepage copy task](media/action.gif)
 
 Hover over a task and drag the six dots next to its priority to reorder tasks within the same level. Today and This Week share the order. Press Esc to cancel.
 
-**v0.3.0 Preview** · Apple Silicon · macOS 26 · MIT · Chinese interface
+**v0.6.0 Preview** · Apple Silicon · macOS 26 · MIT · Chinese interface
 
-Download both files from the release and run `shasum -a 256 -c LiteIsland-0.3.0-arm64.dmg.sha256` in the download folder. Open the verified DMG and drag LiteIsland into Applications. The preview is ad hoc signed and not notarized. macOS may block it. Run only one copy at a time. Optional daily update checks open a download link on request.
+Download both files from the release and run `shasum -a 256 -c LiteIsland-0.6.0-arm64.dmg.sha256` in the download folder. Open the verified DMG and drag LiteIsland into Applications. The preview is ad hoc signed and not notarized. macOS may block it. Run only one copy at a time. Optional daily update checks open a download link on request.
 
 ## LiteIsland in 60 seconds
 
@@ -46,7 +46,7 @@ The app computes your totals locally. The example shows six new tasks and three 
 | --- | --- |
 | ![Activity this week](media/stats.png) | ![Preview before sending](media/request.png) |
 
-AI is optional. Choose an OpenAI-compatible HTTPS endpoint or local Ollama. Only after confirmation does LiteIsland send totals and up to 20 recent changes including current titles, dates, priorities, actions and status. Descriptions, notes, clipboard contents and task IDs stay out of this request. API keys stay in process memory. Remote providers may charge you.
+AI is optional. Choose an OpenAI-compatible HTTPS endpoint or local Ollama. For manual reviews, only after confirmation does LiteIsland send totals and up to 20 recent changes including current titles, dates, priorities, actions and status. Descriptions, notes, clipboard contents and task IDs stay out of this request. Under 设置 → 灵感与成果, enter your own Base URL, model and API key, then select 保存配置. The macOS Keychain stores your key for reuse after relaunch. Select 忘记密钥 to remove it. Three optional features use this same connection independently: tags send up to 3,000 characters of a newly collected idea, greetings send a count and tone, and outcome suggestions send completed titles, counts and numbered positions. These are disabled by default. Remote providers may charge you.
 
 ## Use another display
 

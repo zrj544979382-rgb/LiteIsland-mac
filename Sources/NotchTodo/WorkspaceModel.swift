@@ -2,6 +2,32 @@ import AppKit
 import SwiftUI
 
 @MainActor final class WorkspaceModel:ObservableObject {
+    @Published var page: IslandPage?
+    @Published var islandMessage = ""
+    @Published var reportDay=""
+    @Published var readyDay=""
+    @Published var recognitionMessage=""
+    var recognitionJob:Task<Void,Never>?
+    var messageJob:Task<Void,Never>?
+    var islandFetch: (URLRequest) async throws -> Data = { try await PrivateHTTP.fetch($0,limit:65536) }
+    var delivery:DispatchWorkItem?
+    var deliveryClosed=false
+    var delivering=false
+    var tagging=Set<UUID>()
+    var tagEpoch = UUID()
+    var island: Island { data.island ?? Island() }
+    func typePurpose(_ id:UUID,_ value:String) {
+        change { data in
+            guard let i=data.island?.daily?.groups.firstIndex(where:{$0.id==id}) else{return}
+            data.island?.daily?.groups[i].purpose=value
+        }
+    }
+    func typeIdea(_ text:String) {
+        change { data in
+            if data.island == nil { data.island = Island() }
+            data.island?.draft = text
+        }
+    }
     @Published var data=WorkspaceData()
     @Published private(set) var dirty=false
     @Published private(set) var readOnly=false
@@ -9,14 +35,49 @@ import SwiftUI
     @Published var showingHistory=false
     @Published var searching=false
     func beginSearch(){
-        guard !readOnly,!showingStats,!settingsOpen,data.selectedSection == .tasks,
+        guard page == nil,!readOnly,!showingStats,!settingsOpen,data.selectedSection == .tasks,
               !data.form.open,!dirty else{return}
         searching=true
     }
     @Published var showingStats=false
     @Published var reviewing=false
-    @Published var reviewConfig=ReviewConfig()
-    @Published var reviewKey=""
+    private func invalidateIslandAI() {
+        tagEpoch=UUID()
+        messageJob?.cancel()
+        recognitionJob?.cancel()
+        recognitionMessage=""
+    }
+    @Published var reviewConfig=ReviewConfig() {
+        didSet {
+            if oldValue.base != reviewConfig.base { reviewKey="" }
+            if oldValue != reviewConfig { invalidateIslandAI() }
+        }
+    }
+    @Published var reviewKey="" {
+        didSet { if oldValue != reviewKey {invalidateIslandAI()} }
+    }
+    @Published var keyNotice=""
+    @Published var hasSavedKey=false
+    private var vault:ModelKeychain {ModelKeychain(directory:directory)}
+    func saveAIKey(_ input:String)throws {
+        guard !readOnly else {throw WorkspaceError.closed}
+        let key=input.isEmpty ? reviewKey:input
+        _ = try reviewConfig.request(facts:"配置检查",key:key)
+        if !reviewConfig.local && !key.isEmpty {
+            try vault.store(key,base:reviewConfig.base)
+            hasSavedKey=true
+            reviewKey=key
+        }
+        try saveReviewPreferences()
+        keyNotice=reviewConfig.local || key.isEmpty ? "模型已保存":"已保存到本机钥匙串"
+    }
+    func forgetAIKey()throws {
+        guard !readOnly else {throw WorkspaceError.closed}
+        reviewKey=""
+        try vault.remove()
+        hasSavedKey=false
+        keyNotice="已移除密钥"
+    }
     func saveReviewPreferences()throws {
         guard !readOnly else{throw WorkspaceError.closed}
         var value=reviewConfig
@@ -36,6 +97,7 @@ import SwiftUI
         var calendar=Calendar(identifier:.gregorian)
         calendar.timeZone=timeZone
         guard offset<=0,let date=calendar.date(byAdding:annual ? .year:.weekOfYear,value:offset,to:now()) else{return}
+        page=nil
         reviewing=false
         self.annual=annual
         self.offset=offset
@@ -178,6 +240,7 @@ import SwiftUI
         showingUpdates=false
         showingStats=false
         searching=false
+        page=nil
         settingsOpen.toggle()
     }
     private(set) var duplicateInstance=false
@@ -191,8 +254,13 @@ import SwiftUI
     var selectedNote:QuickNote? {data.notes.first{$0.id==data.selectedNoteID && !$0.archived}}
     var selectedItem:PendingItem? {data.items.first{$0.id==data.selectedItemID}}
     var visibleItems:[PendingItem]{data.filtered(data.selectedRange,now:now(),timeZone:timeZone)}
+    var previewItems: [PendingItem] {
+        let today = todayItems
+        let urgent = today.filter { $0.level == .high }
+        return urgent.isEmpty ? Array(today.prefix(2)) : urgent
+    }
     var todayItems:[PendingItem]{data.filtered(.today,now:now(),timeZone:timeZone)}
-    private let cliPath:()->String?
+    let cliPath:()->String?
     init(directory:URL,cliPath:@escaping ()->String? = {SyncSettings.detect()}){
         self.cliPath=cliPath
         updates=UpdatesModel(directory:directory)
@@ -200,7 +268,14 @@ import SwiftUI
         if let bytes=try? Data(contentsOf:directory.appendingPathComponent("review.json")),
            let saved=try? JSONDecoder().decode(ReviewConfig.self,from:bytes){reviewConfig=saved}
         do{let repo=try LocalRepository(directory:directory);repository=repo;try loadWorkspace(repo)
-            do {try refreshSync();scheduleSync()}
+            do {
+                if let saved=try vault.load() {
+                    hasSavedKey=true
+                    if saved.base==reviewConfig.base {reviewKey=saved.key}
+                    else {keyNotice="地址已变更，原密钥未加载"}
+                }
+            } catch {keyNotice="无法读取钥匙串，请检查访问权限"}
+            do {try refreshSync();scheduleSync();scheduleDelivery()}
             catch {self.error="同步设置读取失败，保留本机模式"}
             do {rewards=try RewardPreferences.load(in:directory)}
             catch {rewardError="无法读取原设置，已暂用按时段切换"}
@@ -225,7 +300,12 @@ import SwiftUI
     }
     // Publish a discrete action only after persistence. Live typing still retains dirty text.
     @discardableResult func commit(_ action:(inout WorkspaceData)throws->Void)->Bool {
-        guard !readOnly, let repository, flushPendingInput() else{return false}
+        guard flushPendingInput() else{return false}
+        return commitStored(action)
+    }
+    // Background acknowledgements must not unmark a live IME composition.
+    @discardableResult func commitStored(_ action:(inout WorkspaceData)throws->Void)->Bool {
+        guard !readOnly, let repository, flush() else{return false}
         do {
             var next=data
             try action(&next)
@@ -254,7 +334,7 @@ import SwiftUI
     }
     func setPriority(_ level:Priority){change{$0.form.priority=level}}
     func setDay(_ date:Date){change{$0.form.dueDay=DayKey.key(date,timeZone:timeZone)}}
-    func selectSection(_ section:WorkspaceSection){guard flushPendingInput(),!readOnly else{return};searching=false;settingsOpen=false;showingStats=false;guard data.selectedSection != section else{return};change{$0.selectedSection=section}}
+    func selectSection(_ section:WorkspaceSection){guard flushPendingInput(),!readOnly else{return};page=nil;searching=false;settingsOpen=false;showingStats=false;guard data.selectedSection != section else{return};change{$0.selectedSection=section}}
     func selectRange(_ range:ItemRange){guard flushPendingInput(),!readOnly else{return};change{$0.selectedRange=range;$0.selectedItemID=nil;$0.draft.open=false}}
     func showDraft(){guard flushPendingInput(),!readOnly else{return};change{d in d.draft.open=true;d.selectedItemID=nil;if d.draft.title.isEmpty && d.draft.context.isEmpty{d.draft.dueDay=DayKey.key(now(),timeZone:timeZone)}}}
     func hideDraft(){guard flushPendingInput() else{return};change{$0.draft.open=false}}
@@ -262,8 +342,8 @@ import SwiftUI
     func editDraftContext(_ text:String){change{$0.form.context=text}}
     func setDraftKind(_ kind:ItemKind){change{$0.form.kind=kind}}
     func setDraftDue(_ choice:String){
-        let day:String?
-        switch choice {case "today":day=DayKey.key(now(),timeZone:timeZone);case "tomorrow":day=DayKey.addingDays(1,to:now(),timeZone:timeZone);case "week":day=DayKey.weekEnd(now(),timeZone:timeZone);default:day=nil}
+        let day=DayKey.shortcut(choice,at:now(),zone:timeZone)
+        guard choice=="none" || day.map(DayKey.valid)==true else{return}
         change{$0.form.dueDay=day}
     }
     func commitDraft(){
@@ -291,7 +371,7 @@ import SwiftUI
     func archiveNote(_ id:UUID){guard flushPendingInput() else{return};change{try $0.archiveNote(id:id)}}
     func reopenNote(_ id:UUID){guard flushPendingInput() else{return};if change({try $0.reopenNote(id:id)}){showingHistory=false}}
     func convertNote(_ id:UUID){guard data.edit==nil else{error="请先保存或取消事项编辑";return};commit{d in let item=try d.convertNote(id:id,now:now(),timeZone:timeZone);d.selectedSection = .tasks;d.selectedRange = .today;d.selectedItemID=item;d.draft.open=false}}
-    func close(){updates.stop();closed=true;timer?.invalidate();scheduled?.cancel();repository?.close()}
+    func close(){recognitionJob?.cancel();deliveryClosed=true;delivery?.cancel();messageJob?.cancel();tagEpoch=UUID();updates.stop();closed=true;timer?.invalidate();scheduled?.cancel();repository?.close()}
     static var defaultDirectory:URL {
         if let path=ProcessInfo.processInfo.environment["NOTCHTODO_DATA_DIR"],!path.isEmpty{return URL(fileURLWithPath:path,isDirectory:true)}
         let base=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")

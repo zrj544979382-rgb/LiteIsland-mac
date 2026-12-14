@@ -26,8 +26,8 @@ import Foundation
         print("PASS version ordering, draft ignored, trusted link, daily limit, disabled preference and isolation")
         if CommandLine.arguments.contains("--published"){
             let found=try await AppRelease.check(current:"0.2.0")
-            precondition(found?.tag=="v0.3.0")
-            print("PASS public update endpoint detects v0.3.0")
+            precondition(found?.tag=="v0.6.0")
+            print("PASS public update endpoint detects v0.6.0")
         }
     }
 }

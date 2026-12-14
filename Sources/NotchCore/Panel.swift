@@ -26,12 +26,14 @@ struct CompactSummary {
 }
 
 struct PanelGeometry {
-    static func frame(state: PanelState, screen: CGRect, notch: CGRect) -> CGRect {
+    static func frame(state: PanelState, screen: CGRect, notch: CGRect, previewCount: Int = 2) -> CGRect {
         guard screen.width > 0, screen.height > 0 else { return .zero }
         let size: CGSize
         switch state {
         case .compact: size = CGSize(width: notch.width == 0 ? 128 : max(305, notch.width + 120), height: 32)
-        case .preview: size = CGSize(width: 380, height: 260)
+        case .preview:
+            let desired = 260 + CGFloat(max(0,previewCount - 2)) * 38
+            size = CGSize(width:380,height:min(desired,max(260,screen.height-90)))
         case .expanded: size = CGSize(width: 640, height: 560)
         }
         let width = min(size.width, screen.width), height = min(size.height, screen.height)

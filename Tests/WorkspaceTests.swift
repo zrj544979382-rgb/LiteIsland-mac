@@ -14,6 +14,16 @@ import Darwin
     func valid(_ d:WorkspaceData)->Bool {(try? d.validate()) != nil}
     let iso=ISO8601DateFormatter(), cn=TimeZone(identifier:"Asia/Shanghai")!,ny=TimeZone(identifier:"America/New_York")!
     let now=iso.date(from:"2026-12-13T16:30:00Z")!
+    for (instant,choice,expected) in [
+        ("2024-02-01","month","2024-02-29"),("2024-02-29","quarter","2024-03-31"),
+        ("2026-04-01","quarter","2026-06-30"),("2026-08-31","quarter","2026-09-30"),
+        ("2026-12-31","tomorrow","2027-01-01"),("2026-12-19","week","2026-12-19"),
+        ("2026-12-20","week","2026-12-20"),("2026-12-20","weekend","2026-12-20"),
+        ("2026-12-31","weekend","2027-01-03"),("2026-01-01","year","2026-12-31")
+    ] {
+        let date=iso.date(from:instant+"T02:00:00Z")!
+        check(DayKey.shortcut(choice,at:date,zone:cn)==expected,"P26 "+instant+" "+choice)
+    }
     check(DayKey.key(now,timeZone:cn)=="2026-12-14","day key respects Shanghai Monday")
     check(DayKey.key(now,timeZone:ny)=="2026-12-13","same instant New York Sunday")
     check(DayKey.weekEnd(now,timeZone:cn)=="2026-12-20","Monday week ends following Sunday")

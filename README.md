@@ -2,17 +2,23 @@
 
 **抬眼看进度，顺手划掉一件事。**
 
-轻岛把今天的待办放在 Mac 屏幕顶部。悬停看最紧要的两件事，点开处理，收起后继续手上的工作。没有刘海的外接屏也能用。
+轻岛把今天的待办放在 Mac 屏幕顶部。悬停看今天全部 P0，没有 P0 时看前两件，点开处理，收起后继续手上的工作。没有刘海的外接屏也能用。
 
-[下载预览版](https://github.com/zrj544979382-rgb/LiteIsland-mac/releases/tag/v0.3.0) · [下载 60 秒演示 · MP4 5.5 MB](https://raw.githubusercontent.com/zrj544979382-rgb/LiteIsland-mac/main/media/LiteIsland.mp4) · [图文指南](GUIDE.md) · [English](README.en.md)
+[下载预览版](https://github.com/zrj544979382-rgb/LiteIsland-mac/releases/tag/v0.6.0) · [下载 60 秒演示 · MP4 5.5 MB](https://raw.githubusercontent.com/zrj544979382-rgb/LiteIsland-mac/main/media/LiteIsland.mp4) · [图文指南](GUIDE.md) · [English](README.en.md)
 
 ![轻岛从顶部展开，勾选确认首页文案后，进度从零变成六分之一](media/action.gif)
 
 同样是 P1，也可以自己决定先做哪件。鼠标移到任务上，拖动优先级左侧的六点把手。「今天」和「本周」共享顺序，松手自动保存到本机。
 
-**v0.3.0 Preview** · Apple Silicon · macOS 26 · MIT
+**v0.6.0 Preview** · Apple Silicon · macOS 26 · MIT
 
 下载 DMG 与校验文件，按[安装说明](GUIDE.md#安装与更新)校验后拖入 Applications。预览版仅作临时签名，未获 Apple 公证，系统可能阻止打开。请只运行一个版本。
+
+## 这次更新
+
+- 按 **Control + Option + I** 记下灵感，按 **⌘ + Return** 收录。可以搜原文和标签，也能每天重遇一条旧灵感。
+- 打开「成果」回顾昨天。完成记录自动统计，真正值得保留的交付由你收录、合并或撤销。
+- **一次配置，四处共用。** 打开「设置 → 灵感与成果」，填入自己的 OpenAI 兼容地址、模型和密钥，点「保存配置」。密钥存入这台 Mac 的钥匙串。AI 复盘、标签、寄语和成果建议共用配置，后三项分别开启。也可选择本机 Ollama。[配置与发送范围](GUIDE.md#共享-ai-配置)
 
 ## 60 秒看完轻岛
 
@@ -65,6 +71,8 @@
 剪贴板历史和飞书单向同步默认关闭。无需安装飞书即可使用轻岛。[了解存储、恢复与可选同步](GUIDE.md#存储与恢复)
 
 ## 常用操作
+
+**Control + Option + I** 可从其他应用直接打开灵感输入框。
 
 | 你想做什么 | 操作 |
 | --- | --- |

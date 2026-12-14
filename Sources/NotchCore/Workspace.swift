@@ -35,6 +35,24 @@ struct DayKey {
         let check=c.dateComponents([.year,.month,.day],from:date)
         return check.year==y && check.month==m && check.day==d
     }
+    static func shortcut(_ choice:String,at date:Date,zone:TimeZone)->String? {
+        let c=calendar(zone)
+        switch choice {
+        case "today": return key(date,timeZone:zone)
+        case "tomorrow": return addingDays(1,to:date,timeZone:zone)
+        case "week":
+            let mondayOffset=(c.component(.weekday,from:date)+5)%7
+            return addingDays(max(0,4-mondayOffset),to:date,timeZone:zone)
+        case "weekend": return weekEnd(date,timeZone:zone)
+        case "month","quarter","year":
+            let month=c.component(.month,from:date)
+            let span=choice=="month" ? 1 : (choice=="quarter" ? 3 : 12)
+            guard let start=c.dateInterval(of:.month,for:date)?.start,
+                  let next=c.date(byAdding:.month,value:span-(month-1)%span,to:start) else{return nil}
+            return addingDays(-1,to:next,timeZone:zone)
+        default: return nil
+        }
+    }
     static func weekEnd(_ date:Date,timeZone:TimeZone)->String {
         let c=calendar(timeZone)
         guard let end=c.dateInterval(of:.weekOfYear,for:date)?.end,let sunday=c.date(byAdding:.day,value:-1,to:end) else{return key(date,timeZone:timeZone)}
@@ -46,6 +64,7 @@ struct DayKey {
     }
 }
 struct WorkspaceData:Codable,Equatable {
+    var island: Island?
     var manualOrder: [String:[UUID]]?
     var edit:TaskEdit?
     var schemaVersion=1;var items:[PendingItem]=[];var notes:[QuickNote]=[];var selectedNoteID:UUID?
