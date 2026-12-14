@@ -5,6 +5,7 @@ import AppKit
     @Published var state: PanelState = .compact
     @Published var notchWidth: CGFloat = 185
     @Published var notice = ""
+    let reorder=TaskReorder()
     var testMode=false
     var controlFrames:[String:CGRect]=[:]
     var send: (PanelEvent) -> Void = { _ in }
@@ -218,7 +219,7 @@ struct PanelView: View {
             }
             else if workspace.showingStats {StatisticsView(w:workspace,panel:model)}
             else {switch workspace.data.selectedSection {
-            case .tasks:TaskWorkspaceView(workspace:workspace,panel:model)
+            case .tasks:TaskWorkspaceView(workspace:workspace,panel:model,reorder:model.reorder)
             case .notes:NotesWorkspaceView(workspace:workspace,panel:model)
             case .clipboard:ClipView(m:utilities,panel:model)
             }
@@ -236,7 +237,7 @@ private struct UIFrameKey:PreferenceKey {
 }
 extension View {
     @ViewBuilder func uiAnchor(_ id:String,model:PanelModel)->some View {
-        if model.testMode {self.background(GeometryReader{geo in Color.clear.preference(key:UIFrameKey.self,value:[id:geo.frame(in:.named("panel"))])})} else {self}
+        if model.testMode || id.hasPrefix("sort-") || id.hasPrefix("reorder-") {self.background(GeometryReader{geo in Color.clear.preference(key:UIFrameKey.self,value:[id:geo.frame(in:.named("panel"))])})} else {self}
     }
 }
 

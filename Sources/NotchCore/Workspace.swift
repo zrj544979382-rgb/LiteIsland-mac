@@ -46,6 +46,7 @@ struct DayKey {
     }
 }
 struct WorkspaceData:Codable,Equatable {
+    var manualOrder: [String:[UUID]]?
     var edit:TaskEdit?
     var schemaVersion=1;var items:[PendingItem]=[];var notes:[QuickNote]=[];var selectedNoteID:UUID?
     var selectedSection:WorkspaceSection = .tasks;var selectedRange:ItemRange = .today;var selectedItemID:UUID?;var draft=TaskDraft()
@@ -81,19 +82,23 @@ struct WorkspaceData:Codable,Equatable {
         let sourceKeys=items.compactMap{item->String? in guard let id=item.sourceNoteID,let rev=item.sourceRevision else{return nil};return id.uuidString+":"+String(rev)}
         try require(Set(sourceKeys).count==sourceKeys.count,"同一速记版本存在重复关联事项")
     }
-    func filtered(_ range:ItemRange,now:Date,timeZone:TimeZone)->[PendingItem]{
-        let last=range == .week ? DayKey.weekEnd(now,timeZone:timeZone):DayKey.key(now,timeZone:timeZone)
-        return items.filter{item in
-            if range == .completed{return item.status == .done}
-            guard item.status == .pending else{return false}
-            if range == .inbox{return item.dueDay==nil}
-            return item.dueDay.map{$0<=last} ?? false
-        }.sorted{a,b in
-            if range != .completed && a.level != b.level {return a.level.rawValue < b.level.rawValue}
-            if (a.dueDay==nil) != (b.dueDay==nil){return a.dueDay != nil}
-            if let left=a.dueDay,let right=b.dueDay,left != right{return left<right}
-            if a.createdAt != b.createdAt{return a.createdAt < b.createdAt}
-            return a.id.uuidString < b.id.uuidString
+    private static func earlier(_ a: PendingItem, _ b: PendingItem) -> Bool {
+        if (a.dueDay == nil) != (b.dueDay == nil) { return a.dueDay != nil }
+        if let left=a.dueDay, let right=b.dueDay, left != right { return left < right }
+        if a.createdAt != b.createdAt { return a.createdAt < b.createdAt }
+        return a.id.uuidString < b.id.uuidString
+    }
+    private func orderedPending() -> [PendingItem] {
+        ranked(items.filter { $0.status == .pending }.sorted { a,b in
+            a.level != b.level ? a.level.rawValue < b.level.rawValue : Self.earlier(a,b)
+        })
+    }
+    func filtered(_ range:ItemRange,now:Date,timeZone:TimeZone)->[PendingItem] {
+        if range == .completed { return items.filter { $0.status == .done }.sorted(by:Self.earlier) }
+        let last = range == .week ? DayKey.weekEnd(now,timeZone:timeZone) : DayKey.key(now,timeZone:timeZone)
+        return orderedPending().filter { item in
+            if range == .inbox { return item.dueDay == nil }
+            return item.dueDay.map { $0 <= last } ?? false
         }
     }
     mutating func commitDraft(now:Date=Date())throws->UUID {
@@ -108,6 +113,7 @@ struct WorkspaceData:Codable,Equatable {
         guard items[index].status != status else {return}
         items[index].completedAt = status == .done ? now : nil
         items[index].status=status;items[index].updatedAt=now
+        sanitizeOrder(pruning:true)
     }
     mutating func addNote(now:Date=Date())throws->UUID {
         try validate()
@@ -216,5 +222,86 @@ extension WorkspaceData {
         }.sorted{a,b in
             a.updatedAt==b.updatedAt ? a.id.uuidString<b.id.uuidString : a.updatedAt>b.updatedAt
         }
+    }
+}
+
+enum MoveResult { case moved, unchanged, rejected, stale }
+
+struct TaskMove: Equatable {
+    let source: UUID
+    let range: ItemRange
+    let day: String
+    let group: String
+    let rows: [PendingItem]
+    let visible: [UUID]
+}
+
+extension PendingItem {
+    var orderGroup: String { (dueDay == nil ? "inbox" : "dated") + String(level.rawValue) }
+}
+
+extension WorkspaceData {
+    // Keep unranked tasks in their original slots. Only ranked IDs are permuted.
+    func ranked(_ base: [PendingItem]) -> [PendingItem] {
+        guard let manualOrder, !manualOrder.isEmpty else { return base }
+        let index = Dictionary(uniqueKeysWithValues: base.enumerated().map { ($1.id, $0) })
+        var result = base
+        for (group, ids) in manualOrder {
+            let positions = ids.compactMap { index[$0] }
+            guard positions.count == ids.count, Set(positions).count == ids.count,
+                  positions.allSatisfy({ base[$0].orderGroup == group }) else { continue }
+            let members = Set(positions)
+            var originals = positions.makeIterator()
+            for slot in base.indices where members.contains(slot) {
+                if let original = originals.next() { result[slot] = base[original] }
+            }
+        }
+        return result
+    }
+
+    // On load refuse only a corrupt group's ordering. On edits prune departed members.
+    @discardableResult mutating func sanitizeOrder(pruning: Bool = false) -> Bool {
+        guard let original = manualOrder else { return false }
+        let members = Dictionary(uniqueKeysWithValues: items.filter { $0.status == .pending }.map { ($0.id, $0.orderGroup) })
+        var valid: [String:[UUID]] = [:]
+        for (key, ids) in original {
+            let kept = ids.filter { members[$0] == key }
+            if (pruning || kept.count == ids.count), kept.count > 1, Set(kept).count == kept.count {
+                valid[key] = kept
+            }
+        }
+        manualOrder = valid.isEmpty ? nil : valid
+        return manualOrder != original
+    }
+
+    func startMove(_ id: UUID, now: Date, zone: TimeZone) -> TaskMove? {
+        guard selectedSection == .tasks, selectedRange != .completed, selectedItemID == nil,
+              !form.open, edit == nil, let source = items.first(where: { $0.id == id && $0.status == .pending })
+        else { return nil }
+        let group = source.orderGroup
+        let rows = orderedPending().filter { $0.orderGroup == group }
+        let day = DayKey.key(now,timeZone:zone)
+        let end = selectedRange == .week ? DayKey.weekEnd(now,timeZone:zone) : day
+        let visible = rows.filter { $0.dueDay.map { $0 <= end } ?? (selectedRange == .inbox) }.map(\.id)
+        guard (source.dueDay == nil) == (selectedRange == .inbox), visible.count > 1, visible.contains(id) else { return nil }
+        return TaskMove(source:id,range:selectedRange,day:day,group:group,rows:rows,visible:visible)
+    }
+
+    mutating func move(_ drag: TaskMove, to target: UUID, after: Bool, now: Date, zone: TimeZone) -> MoveResult {
+        guard startMove(drag.source,now:now,zone:zone) == drag else { return .stale }
+        if target == drag.source { return .unchanged }
+        var moved = drag.visible.filter { $0 != drag.source }
+        guard let index = moved.firstIndex(of: target) else { return .rejected }
+        moved.insert(drag.source,at:index + (after ? 1 : 0))
+        guard moved != drag.visible else { return .unchanged }
+        let replacements = Dictionary(uniqueKeysWithValues:zip(drag.visible,moved))
+        var orders = manualOrder ?? [:]
+        let previous = Set(orders[drag.group] ?? [])
+        // Invisible rows retain their exact slots, even if already ranked in another view.
+        orders[drag.group] = drag.rows.compactMap { item in
+            replacements[item.id] ?? (previous.contains(item.id) ? item.id : nil)
+        }
+        manualOrder = orders
+        return .moved
     }
 }

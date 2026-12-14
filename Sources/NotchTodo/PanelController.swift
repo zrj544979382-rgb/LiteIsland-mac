@@ -4,6 +4,8 @@ import Carbon
 
 final class GlassPanel: NSPanel {
     var acceptsKey = false
+    var cancelReorder:(()->Void)?
+    override func resignKey() { cancelReorder?();super.resignKey() }
     var dragEvent: ((NSEvent)->Bool)?
     var pointerEvent: ((NSEvent)->Void)?
     override var canBecomeKey: Bool { acceptsKey }
@@ -64,7 +66,13 @@ final class GlassPanel: NSPanel {
         panel.hidesOnDeactivate=false;panel.isMovable=false;panel.acceptsMouseMovedEvents=true
         panel.appearance=NSAppearance(named:.aqua)
         panel.contentView=NSHostingView(rootView:PanelView(model:model,workspace:workspace,utilities:utilities))
-        panel.dragEvent = { [weak self] event in self?.handleDrag(event) ?? false }
+        panel.cancelReorder = { [weak self] in self?.model.reorder.cancel() }
+        panel.dragEvent = { [weak self] event in
+            guard let self else { return false }
+            if self.machine.state == .expanded,
+               self.model.reorder.handle(event,panel:self.model,workspace:self.workspace,height:self.panel.frame.height) { return true }
+            return self.handleDrag(event)
+        }
         panel.pointerEvent={ [weak self] event in
             guard let self,self.drag == nil else{return}
             self.setHover(event.type != .mouseExited && self.interactive(self.panel.convertPoint(toScreen:event.locationInWindow)))
@@ -76,6 +84,10 @@ final class GlassPanel: NSPanel {
                 self.machine.state == .expanded && self.panel.isKeyWindow {
                 self.workspace.beginSearch()
                 if self.workspace.searching{return nil}
+            }
+            if event.type == .keyDown && event.keyCode == 53 && self.model.reorder.active {
+                self.model.reorder.cancel()
+                return nil
             }
             if event.type == .keyDown && event.keyCode == 53 && self.drag != nil {
                 self.cancelDrag()
@@ -118,7 +130,7 @@ final class GlassPanel: NSPanel {
         if event == .click && previous != .expanded{workspace.selectSection(.tasks);if workspace.data.edit==nil && !workspace.data.draft.open {workspace.selectRange(.today)}}
         machine.send(event)
         guard previous != machine.state else{return}
-        if machine.state != .expanded {workspace.searching=false}
+        if machine.state != .expanded {model.reorder.cancel();workspace.searching=false}
         dwell = DisplayDwell()
         if machine.state == .compact, pinnedID != nil, let target = pinnedScreen(in:screenProvider()),
            target.stableDisplayID != screen.stableDisplayID {
@@ -150,7 +162,7 @@ final class GlassPanel: NSPanel {
             timeRefresh=now.addingTimeInterval(2)
         }
         let point=supplied ?? NSEvent.mouseLocation
-        guard drag == nil else { return }
+        guard drag == nil, !model.reorder.active else { return }
         follow(point, now:tick)
         let inside=interactive(point)
         panel.ignoresMouseEvents = !inside
@@ -347,6 +359,7 @@ final class GlassPanel: NSPanel {
         screenObserver=nil
         workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         workspaceObservers.removeAll()
+        model.reorder.cancel();panel.cancelReorder=nil
         panel.dragEvent=nil
         if let hotKey{UnregisterEventHotKey(hotKey)};hotKey=nil
         if let hotKeyHandler{RemoveEventHandler(hotKeyHandler)};hotKeyHandler=nil

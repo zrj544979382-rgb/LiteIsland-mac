@@ -3,6 +3,9 @@ import SwiftUI
 struct TaskWorkspaceView:View {
     @ObservedObject var workspace:WorkspaceModel
     @ObservedObject var panel:PanelModel
+    @ObservedObject var reorder:TaskReorder
+    @State private var hovered:UUID?
+    @State private var position=ScrollPosition(idType:UUID.self)
     private func color(_ kind:ItemKind)->Color{switch kind{case .confirm:return .mint;case .reply:return .blue;case .decide:return .yellow}}
     var body:some View {
         if workspace.searching {
@@ -36,14 +39,40 @@ struct TaskWorkspaceView:View {
                         .foregroundStyle(.blue).uiAnchor("see-completed",model:panel)
                 } else if workspace.visibleItems.isEmpty {emptyState}
                 else {
+                    let rows=workspace.visibleItems
+                    let counts=Dictionary(grouping:rows,by:\.level).mapValues(\.count)
                     ScrollView {
-                        VStack(spacing:8){ForEach(workspace.visibleItems){item in taskRow(item)}}
+                        LazyVStack(spacing:8) {
+                            ForEach(rows) { item in
+                                taskRow(item,canMove:workspace.canReorder && counts[item.level,default:0]>1)
+                            }
+                        }
+                    }
+                    .uiAnchor("sort-viewport",model:panel)
+                    .scrollPosition($position)
+                    .onScrollGeometryChange(for:CGPoint.self) { geo in
+                        CGPoint(x:max(0,geo.contentSize.height-geo.containerSize.height),y:geo.contentOffset.y)
+                    } action: { _, metrics in
+                        reorder.limit=metrics.x
+                        reorder.offset=metrics.y
+                    }
+                    .onAppear {
+                        let binding=$position
+                        reorder.scroll={ y in binding.wrappedValue.scrollTo(y:y) }
+                    }
+                    .onChange(of:workspace.data.selectedRange) { reorder.cancel() }
+                    .onDisappear { reorder.cancel();reorder.scroll=nil;hovered=nil }
+                    .overlay(alignment:.center) {
+                        if reorder.line?.forbidden == true {
+                            Text("只能在相同优先级内移动").font(.callout).padding(10)
+                                .background(.regularMaterial,in:Capsule()).allowsHitTesting(false)
+                        }
                     }
                 }
             }
         }.disabled(workspace.readOnly).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
     }
-    private func taskRow(_ item:PendingItem)->some View {
+    private func taskRow(_ item:PendingItem,canMove:Bool)->some View {
         let done=item.status == .done
         return HStack(spacing:11) {
             Button{workspace.toggleItem(item.id)}label:{
@@ -57,6 +86,10 @@ struct TaskWorkspaceView:View {
                         .font(.system(size:12)).foregroundStyle(.secondary)
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
             }.buttonStyle(.plain).help("编辑任务").uiAnchor("item-edit-"+item.id.uuidString,model:panel)
+            if canMove {
+                TaskGrip(visible:hovered==item.id || reorder.source==item.id)
+                    .uiAnchor("reorder-"+item.id.uuidString,model:panel)
+            }
             Button{workspace.cyclePriority(item.id)}label:{
                 Text(item.level.label).font(.system(size:13,weight:.medium)).foregroundStyle(item.level.ink)
                     .padding(.horizontal,10).padding(.vertical,5).background(item.level.tint.opacity(0.17),in:Capsule())
@@ -67,6 +100,17 @@ struct TaskWorkspaceView:View {
           .background(.white.opacity(0.45),in:RoundedRectangle(cornerRadius:15))
           .background(item.level.tint.opacity(done ? 0.04:0.24),in:RoundedRectangle(cornerRadius:15))
           .overlay(RoundedRectangle(cornerRadius:15).stroke(.white.opacity(0.76),lineWidth:1))
+          .opacity(reorder.source==item.id ? 0.58 : 1)
+          .uiAnchor("sort-row-"+item.id.uuidString,model:panel)
+          .onHover { inside in
+              if inside { hovered=item.id } else if hovered==item.id { hovered=nil }
+          }
+          .overlay(alignment:reorder.line?.after==true ? .bottom : .top) {
+              if let line=reorder.line, line.id==item.id, !line.forbidden {
+                  Capsule().fill(Color.accentColor).frame(height:3).padding(.horizontal,6)
+                      .allowsHitTesting(false)
+              }
+          }
     }
     private var emptyState:some View {
         VStack(spacing:14){Spacer();Image(systemName:"checkmark.circle").font(.system(size:34,weight:.light)).foregroundStyle(.teal.opacity(0.7));Text("这里暂时没有事项").font(.system(size:19,weight:.medium));Text("记下需要你确认、回复或决策的事").font(.system(size:13)).foregroundStyle(.secondary);Button("新建一件事"){workspace.showDraft()}.buttonStyle(.plain).foregroundStyle(.blue).uiAnchor("empty-new-task",model:panel);Spacer()}

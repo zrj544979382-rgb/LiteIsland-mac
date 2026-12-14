@@ -6,6 +6,39 @@ func expectFailure(_ block:() throws -> Void) {
     static func main() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:root)}
+        do {
+            let r=try LocalRepository(directory:root.appendingPathComponent("manual-order"))
+            var w=try r.load()
+            w.selectedRange = .inbox
+            let now=Date(),zone=TimeZone.current
+            w.items=(0..<501).map {PendingItem(title:"item \($0)",dueDay:nil,createdAt:Date(timeIntervalSince1970:Double($0)))}
+            try r.save(w)
+            let db=try Database(r.fileURL)
+            let old=try db.run("SELECT * FROM tasks ORDER BY pos")
+            let events=try db.run("SELECT * FROM events ORDER BY seq")
+            let id=w.items.last!.id
+            let gesture=w.startMove(id,now:now,zone:zone)!
+            let result=w.move(gesture,to:w.items[0].id,after:false,now:now,zone:zone)
+            precondition(result == .moved)
+            try db.run("CREATE TRIGGER reject_order AFTER INSERT ON workspace BEGIN SELECT RAISE(ABORT,'stop'); END")
+            expectFailure{try r.save(w)}
+            let unchanged=try r.load()
+            precondition(unchanged.manualOrder==nil)
+            try db.run("DROP TRIGGER reject_order")
+            try r.save(w)
+            var huge=w
+            huge.manualOrder=["dated1":Array(repeating:id,count:450000)]
+            expectFailure{try r.save(huge)}
+            let tasks=try db.run("SELECT * FROM tasks ORDER BY pos")
+            let history=try db.run("SELECT * FROM events ORDER BY seq")
+            precondition(tasks==old && events==history)
+            r.close()
+            let cold=try LocalRepository(directory:r.directory)
+            let restored=try cold.load()
+            precondition(restored==w && restored.filtered(.inbox,now:now,timeZone:zone).first?.id==id)
+            cold.close()
+            print("PASS P24 T07/T09 501 rollback, limit, reload and immutable tasks/events")
+        }
         for count in 499...501 {
             let folder=root.appendingPathComponent("\(count)")
             let r=try LocalRepository(directory:folder)

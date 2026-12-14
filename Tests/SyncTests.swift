@@ -35,6 +35,15 @@ import Foundation
         w.items[0].title="仍然排除"
         w.items.append(PendingItem(title:"新增",context:"本机内容",dueDay:nil))
         try repo.save(w)
+        w.selectedRange = .inbox
+        let pendingBefore=try db.run("SELECT * FROM outbox ORDER BY id")
+        let drag=w.startMove(w.items[1].id,now:Date(),zone:.current)!
+        let moved=w.move(drag,to:w.items[0].id,after:false,now:Date(),zone:.current)
+        precondition(moved == .moved)
+        try repo.save(w)
+        let pendingAfter=try db.run("SELECT * FROM outbox ORDER BY id")
+        precondition(pendingBefore.count==1 && pendingBefore==pendingAfter && calls==0)
+        print("PASS P24 existing outbox unchanged")
         w.items[1].title="合并"
         try repo.save(w)
         try tick(2)

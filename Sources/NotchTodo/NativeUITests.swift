@@ -58,6 +58,166 @@ import Carbon
         func disk()->WorkspaceData? {
             return try? LocalRepository.read(Database(c.workspace.directory.appendingPathComponent("workspace.sqlite"),readOnly:true))
         }
+        if CommandLine.arguments.contains("--order-check") || CommandLine.arguments.contains("--order-cold") {
+            let w=c.workspace
+            let anchor=ISO8601DateFormatter().date(from:"2026-12-14T03:00:00Z")!
+            w.now={anchor}
+            func titles()->String { w.visibleItems.map(\.title).joined() }
+            c.performMenuOpenForTest();await settle(0.35)
+            if CommandLine.arguments.contains("--order-cold") {
+                check(titles()=="HCAB","T07 relaunch order",titles())
+                let old=w.data
+                let item=old.items[1]
+                let key="reorder-"+item.id.uuidString
+                func center(_ frame:CGRect)->CGPoint { CGPoint(x:frame.midX,y:c.panel.frame.height-frame.midY) }
+                guard let handle=c.model.controlFrames[key], let second=c.model.controlFrames["reorder-"+old.items[3].id.uuidString] else {
+                    check(false,"cold layout"); finish()
+                }
+                var target=center(second);target.y+=10
+                func press() async {
+                    mouse(.leftMouseDown,center(handle),c.panel)
+                    mouse(.leftMouseDragged,target,c.panel)
+                    await settle()
+                }
+                do {
+                    let db=try Database(w.directory.appendingPathComponent("workspace.sqlite"))
+                    try db.run("CREATE TRIGGER reject_sort AFTER INSERT ON workspace BEGIN SELECT RAISE(ABORT,'blocked'); END")
+                    await press()
+                    mouse(.leftMouseUp,target,c.panel);await settle()
+                    check(w.error.contains("顺序未保存") && w.data==old && disk()==old,"T09 failed drop keeps prior order",w.error)
+                    try db.run("DROP TRIGGER reject_sort")
+                    w.clearMessage();await settle()
+                    await press()
+                    let req:[String:Any]=["nonce":UUID().uuidString,"issued":Date().timeIntervalSince1970,
+                        "command":["action":"edit","id":item.id.uuidString,"version":String(item.updatedAt.timeIntervalSinceReferenceDate),"title":"Changed"]]
+                    try JSONSerialization.data(withJSONObject:req).write(to:w.directory.appendingPathComponent("request.json"))
+                    TaskBridge().poll(w,panel:c.panel)
+                    mouse(.leftMouseUp,target,c.panel);await settle()
+                    check(w.error.contains("清单已变化") && titles()=="HCChangedB" && disk()?.manualOrder==old.manualOrder,"T08 real P4 change during drag",w.error)
+                    w.clearMessage();await settle()
+                    await press();mouse(.leftMouseUp,target,c.panel);await settle()
+                    check(titles()=="HChangedCB","T08 retry after conflict",titles())
+                    await press();c.panel.resignKey();await settle()
+                    check(!c.model.reorder.active,"T02 focus loss cancels drag")
+                    mouse(.leftMouseUp,target,c.panel)
+                    c.panel.makeKeyAndOrderFront(nil);await settle()
+                    await press();w.selectRange(.week);await settle()
+                    check(!c.model.reorder.active,"T02 range change cancels drag")
+                    mouse(.leftMouseUp,target,c.panel);w.selectRange(.today);await settle()
+                    await clickID("priority-"+item.id.uuidString)
+                    check(w.data.items[1].level == .low,"T03 explicit priority button")
+                    await clickID("item-toggle-"+old.items[3].id.uuidString)
+                    check(w.data.items[3].status == .done,"T03 explicit completion button")
+                    await clickID("range-completed")
+                    check(c.model.controlFrames.keys.allSatisfy{!$0.hasPrefix("reorder-")},"T05 completed list no handles")
+                    await clickID("item-toggle-"+old.items[3].id.uuidString)
+                    check(w.data.items[3].status == .pending,"T03 explicit reopen")
+                    w.selectRange(.inbox)
+                    let many=(0..<501).map{ PendingItem(title:"N\($0)",dueDay:nil,createdAt:anchor.addingTimeInterval(Double($0))) }
+                    check(w.commit{$0.items.append(contentsOf:many)},"T10 seed 501")
+                    await settle(0.65)
+                    let grip="reorder-"+many[0].id.uuidString
+                    guard let view=c.model.controlFrames["sort-viewport"],let first=c.model.controlFrames[grip] else {
+                        check(false,"T10 long layout");finish()
+                    }
+                    let initiallyVisible=Set(many.filter { row in
+                        c.model.controlFrames["sort-row-"+row.id.uuidString].map { view.intersects($0) } ?? false
+                    }.map(\.id))
+                    let edge=CGPoint(x:view.midX,y:c.panel.frame.height-view.maxY+10)
+                    mouse(.leftMouseDown,center(first),c.panel)
+                    mouse(.leftMouseDragged,edge,c.panel)
+                    await settle(1.5)
+                    let distance=c.model.reorder.offset
+                    check(distance>70,"T10 edge scroll",String(describing:distance))
+                    let mid=center(view)
+                    mouse(.leftMouseDragged,mid,c.panel)
+                    await settle(0.45)
+                    let stopped=c.model.reorder.offset
+                    await settle(0.3)
+                    check(abs(stopped-c.model.reorder.offset)<1,"T10 away from edge stops")
+                    let options=many.enumerated().filter { i,row in
+                        guard let r=c.model.controlFrames["sort-row-"+row.id.uuidString] else{return false}
+                        return !initiallyVisible.contains(row.id) && view.contains(r)
+                    }
+                    guard let (idx,row)=options.first,let rect=c.model.controlFrames["sort-row-"+row.id.uuidString] else{
+                        check(false,"T10 offscreen target visible");finish()
+                    }
+                    var end=center(rect);end.y-=12
+                    mouse(.leftMouseDragged,end,c.panel);await settle()
+                    check(c.model.reorder.line?.id==row.id,"T10 line follows scroll")
+                    mouse(.leftMouseUp,end,c.panel);await settle(0.5)
+                    var expected=many.map(\.id);let firstID=expected.removeFirst();expected.insert(firstID,at:idx)
+                    check(w.visibleItems.map(\.id)==expected && !c.model.reorder.active,"T10 offscreen move and IDs",String(idx))
+                } catch { check(false,"T08-T10 setup",String(describing:error)) }
+                finish()
+            }
+            let tasks=["H","A","B","C","X"].enumerated().map { i,name in
+                PendingItem(title:name,dueDay:["2026-12-14","2026-12-12","2026-12-12","2026-12-14","2026-12-15"][i],
+                            createdAt:anchor.addingTimeInterval(Double(i)),priority:i==0 ? .high:.normal)
+            }
+            guard w.data.items.isEmpty else{check(false,"requires empty test data");finish()}
+            check(w.commit{$0.items=tasks},"seed isolated sample")
+            await settle(0.35)
+            check(titles()=="HABC","baseline",titles())
+            let handles=tasks.map{"reorder-"+$0.id.uuidString}
+            func pt(_ i:Int,_ offset:CGFloat=0)->NSPoint {
+                let r=c.model.controlFrames[handles[i]] ?? .zero
+                return NSPoint(x:r.midX,y:c.panel.frame.height-r.midY+offset)
+            }
+            check(c.model.controlFrames[handles[0]]==nil,"T03 singleton hidden")
+            guard c.model.controlFrames[handles[3]] != nil else{check(false,"T01 missing reorder handle");finish()}
+            snapshot("before")
+            func begin(_ from:Int,_ to:Int,_ offset:CGFloat=10) async {
+                mouse(.leftMouseDown,pt(from),c.panel);await settle(0.04)
+                mouse(.leftMouseDragged,pt(to,offset),c.panel);await settle()
+            }
+            func drop(_ i:Int,_ offset:CGFloat=10) async {mouse(.leftMouseUp,pt(i,offset),c.panel);await settle(0.25)}
+            await begin(3,1)
+            snapshot("insert")
+            await drop(1)
+            check(titles()=="HCAB","T01 C before A",titles())
+            snapshot("after")
+            await begin(3,2,-10);await drop(2,-10)
+            check(titles()=="HABC","T01 C after B",titles())
+            await click(pt(1),c.panel)
+            check(titles()=="HABC" && !w.data.form.open,"T03 handle click")
+            let h=c.model.controlFrames["item-edit-"+tasks[0].id.uuidString]!
+            let highPoint=NSPoint(x:h.midX,y:c.panel.frame.height-h.midY)
+            mouse(.leftMouseDown,pt(1),c.panel);mouse(.leftMouseDragged,highPoint,c.panel)
+            await settle();snapshot("cross")
+            mouse(.leftMouseUp,highPoint,c.panel);await settle()
+            check(titles()=="HABC" && w.data.items==tasks,"T02 no cross-grade")
+            await begin(2,1);await escape();await drop(1)
+            check(titles()=="HABC" && c.model.state == .expanded,"T02 Escape cancels only drag")
+            await begin(2,1)
+            mouse(.leftMouseUp,NSPoint(x:-15,y:-15),c.panel);await settle()
+            check(titles()=="HABC","T02 outside release")
+            await clickID("range-week")
+            check(titles()=="HABCX","week baseline",titles())
+            await begin(4,1,-10);await drop(1,-10)
+            check(titles()=="HAXBC","T04 week X after A",titles())
+            await clickID("range-today")
+            await begin(3,1);await drop(1)
+            check(titles()=="HCAB","T04 today C first",titles())
+            await clickID("range-week")
+            check(titles()=="HCXAB","T04 X position preserved",titles())
+            await clickID("range-today")
+            check(w.todayItems.prefix(2).map(\.title)==["H","C"] && w.progress.total==4 && w.progress.done==0,"T05 preview and progress")
+            check(disk()?.items==tasks,"T07 unchanged task array")
+            await clickID("item-view-"+tasks[1].id.uuidString)
+            check(w.selectedItem?.title=="A" && c.model.controlFrames[handles[1]]==nil,"T03 detail")
+            w.selectItem(nil);await settle()
+            await clickID("item-edit-"+tasks[1].id.uuidString)
+            check(w.data.edit?.id==tasks[1].id && c.model.controlFrames[handles[1]]==nil,"T03 edit")
+            w.cancelEdit();await settle()
+            await clickID("search-open")
+            check(w.searching && c.model.controlFrames[handles[1]]==nil,"T05 no handle in search")
+            await escape()
+            await clickID("collapse")
+            c.performMenuOpenForTest();await settle()
+            check(titles()=="HCAB","T07 collapse and reopen")
+            finish()
+        }
         if CommandLine.arguments.contains("--restore-check") {
             do {
                 guard let path=ProcessInfo.processInfo.environment["NOTCHTODO_EXPECTED_SNAPSHOT"] else{throw WorkspaceError.invalid("missing restore fixture")}

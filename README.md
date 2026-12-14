@@ -4,11 +4,13 @@
 
 轻岛把今天的待办放在 Mac 屏幕顶部。悬停看最紧要的两件事，点开处理，收起后继续手上的工作。没有刘海的外接屏也能用。
 
-[下载预览版](https://github.com/zrj544979382-rgb/LiteIsland-mac/releases/tag/v0.2.0) · [下载 60 秒演示 · MP4 5.5 MB](https://raw.githubusercontent.com/zrj544979382-rgb/LiteIsland-mac/main/media/LiteIsland.mp4) · [图文指南](GUIDE.md) · [English](README.en.md)
+[下载预览版](https://github.com/zrj544979382-rgb/LiteIsland-mac/releases/tag/v0.3.0) · [下载 60 秒演示 · MP4 5.5 MB](https://raw.githubusercontent.com/zrj544979382-rgb/LiteIsland-mac/main/media/LiteIsland.mp4) · [图文指南](GUIDE.md) · [English](README.en.md)
 
 ![轻岛从顶部展开，勾选确认首页文案后，进度从零变成六分之一](media/action.gif)
 
-**v0.2.0 Preview** · Apple Silicon · macOS 26 · MIT
+同样是 P1，也可以自己决定先做哪件。鼠标移到任务上，拖动优先级左侧的六点把手。「今天」和「本周」共享顺序，松手自动保存到本机。
+
+**v0.3.0 Preview** · Apple Silicon · macOS 26 · MIT
 
 下载 DMG 与校验文件，按[安装说明](GUIDE.md#安装与更新)校验后拖入 Applications。预览版仅作临时签名，未获 Apple 公证，系统可能阻止打开。请只运行一个版本。
 

@@ -12,9 +12,9 @@ cat > "$TASK_APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>io.github.zrj544979382-rgb.LiteIsland</string>
 <key>CFBundleName</key><string>LiteIsland</string>
 <key>CFBundleDisplayName</key><string>LiteIsland</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>CFBundleIconFile</key><string>LiteIsland</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>26.0</string>

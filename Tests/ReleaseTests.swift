@@ -8,7 +8,7 @@ import Foundation
         precondition(release?.link.absoluteString=="https://github.com/zrj544979382-rgb/LiteIsland-mac/releases/tag/v0.10.0")
         let none=try AppRelease.latest(response,current:"0.10.0")
         precondition(none==nil)
-        precondition((try? AppRelease.latest(Data("bad".utf8),current:"0.1.0"))==nil)
+        precondition((try? AppRelease.latest(Data("bad".utf8),current:"0.2.0"))==nil)
         for input in ["v10","v1.2.-1","v1.0.2/","v2.3.4-beta","v3.0..0","v000.01.0"] {
             precondition(AppRelease.version(input)==nil)
         }
@@ -25,9 +25,9 @@ import Foundation
         precondition(!cold.automatic && !cold.due(Date().addingTimeInterval(86401)))
         print("PASS version ordering, draft ignored, trusted link, daily limit, disabled preference and isolation")
         if CommandLine.arguments.contains("--published"){
-            let found=try await AppRelease.check(current:"0.1.0")
-            precondition(found?.tag=="v0.2.0")
-            print("PASS public update endpoint detects v0.2.0")
+            let found=try await AppRelease.check(current:"0.2.0")
+            precondition(found?.tag=="v0.3.0")
+            print("PASS public update endpoint detects v0.3.0")
         }
     }
 }

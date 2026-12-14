@@ -10,7 +10,7 @@ import uuid
 
 root=Path(__file__).resolve().parent.parent
 args=sys.argv[1:]
-progress_flags=[a for a in args if a in ('--progress-check','--progress-model','--utility-check')]
+progress_flags=[a for a in args if a in ('--progress-check','--progress-model','--utility-check','--order-check')]
 args=[a for a in args if a not in progress_flags]
 model_only='--model-only' in args
 args=[value for value in args if value!='--model-only']
@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix='007-native-data-') as directory:
     if progress_flags:
         if not run_case(output,data_dir,progress_flags):
             sys.exit(1)
-        if not run_case(output/'restart',data_dir,['--utility-restore' if '--utility-check' in progress_flags else '--progress-cold']):
+        if not run_case(output/'restart',data_dir,['--order-cold' if '--order-check' in progress_flags else '--utility-restore' if '--utility-check' in progress_flags else '--progress-cold']):
             sys.exit(1)
         sys.exit(0)
     first=run_case(output,data_dir,['--model-contract'] if model_only else [])

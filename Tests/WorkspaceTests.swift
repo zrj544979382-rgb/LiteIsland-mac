@@ -23,6 +23,93 @@ import Darwin
     check(DayKey.valid("2028-02-29"),"leap day valid")
     check(!DayKey.valid("2027-02-29") && !DayKey.valid("2026-2-1") && !DayKey.valid("2026-13-01"),"invalid dates refused")
     check(DayKey.addingDays(1,to:iso.date(from:"2026-03-08T05:00:00Z")!,timeZone:ny)=="2026-03-09","adding calendar day across DST")
+    // P24: decode a future workspace as a black box, including with a pre-P24 build.
+    do {
+        var source=WorkspaceData()
+        source.items=["A","B","C"].enumerated().map {
+            PendingItem(title:$0.element,dueDay:$0.offset==2 ? "2026-12-14":"2026-12-12",createdAt:Date(timeIntervalSince1970:Double($0.offset)))
+        }
+        var json=try JSONSerialization.jsonObject(with:JSONEncoder().encode(source)) as! [String:Any]
+        json["manualOrder"]=["dated1":[2,0,1].map{source.items[$0].id.uuidString}]
+        let restored=try JSONDecoder().decode(WorkspaceData.self,from:JSONSerialization.data(withJSONObject:json))
+        let order=restored.filtered(.today,now:now,timeZone:cn).map(\.title)
+        check(order==["C","A","B"],"P24 T01 manual order beats overdue sort. Actual: \(order)")
+    } catch {check(false,"P24 metadata: \(error)")}
+    do {
+        var w=WorkspaceData()
+        let base=["A","B","C","X"].enumerated().map { index,title in
+            PendingItem(title:title,dueDay:["2026-12-12","2026-12-12","2026-12-14","2026-12-15"][index],createdAt:Date(timeIntervalSince1970:Double(index)))
+        }
+        w.items=base+[PendingItem(title:"H",dueDay:"2026-12-14",priority:.high)]
+        let ids=w.items.map(\.id)
+        func order(_ range:ItemRange)->String { w.filtered(range,now:now,timeZone:cn).map(\.title).joined() }
+        func move(_ i:Int,_ j:Int,_ after:Bool=false)->MoveResult {
+            guard let drag=w.startMove(ids[i],now:now,zone:cn) else{return .rejected}
+            return w.move(drag,to:ids[j],after:after,now:now,zone:cn)
+        }
+        check(move(2,4) == .rejected && w.manualOrder == nil,"P24 T02 reject cross-priority")
+        check(move(2,1,true) == .unchanged && w.manualOrder == nil,"P24 T02 no-op")
+        check(move(2,0) == .moved && order(.today)=="HCAB","P24 T01 overdue insertion")
+        check(move(2,1,true) == .moved && order(.today)=="HABC","P24 T01 move down")
+        w.selectedRange = .week
+        check(move(3,0,true) == .moved && order(.week)=="HAXBC","P24 T04 setup week")
+        w.selectedRange = .today
+        check(move(2,0) == .moved && order(.week)=="HCXAB" && order(.today)=="HCAB","P24 T04 hidden stays fixed")
+        check(w.items.prefix(4).elementsEqual(base),"P24 T07 task payload/position unchanged")
+        let snap=w.startMove(ids[2],now:now,zone:cn)!
+        check(w.move(snap,to:ids[0],after:true,now:now.addingTimeInterval(86400),zone:cn) == .stale,"P24 T08 midnight")
+        w.items.append(PendingItem(title:"D",dueDay:"2026-12-10"))
+        check(w.move(snap,to:ids[0],after:true,now:now,zone:cn) == .stale && order(.today)=="HDCAB","P24 T06/08 new item")
+        w.items[2].title="Y";w.items[2].dueDay="2026-12-13"
+        check(order(.today)=="HDYAB","P24 T06 rename and same-group reschedule")
+        try? w.setStatus(.done,id:ids[2],now:now)
+        try? w.setStatus(.pending,id:ids[2],now:now)
+        check(order(.week)=="HDXAYB" && order(.today)=="HDAYB","P24 T06 reopen takes default slot, preserves X A B")
+        for priority in Priority.allCases {
+            var pair=WorkspaceData()
+            pair.selectedRange = .inbox
+            pair.items=[PendingItem(title:"same",dueDay:nil,createdAt:now,priority:priority),PendingItem(title:"same",dueDay:nil,createdAt:now.addingTimeInterval(1),priority:priority)]
+            let pairIDs=pair.items.map(\.id)
+            let start=pair.startMove(pairIDs[1],now:now,zone:cn)!
+            check(pair.move(start,to:pairIDs[0],after:false,now:now,zone:cn) == .moved &&
+                  pair.filtered(.inbox,now:now,timeZone:cn).map(\.id)==Array(pairIDs.reversed()),"P24 T03 duplicate names inbox \(priority)")
+            check(pair.move(start,to:pairIDs[0],after:false,now:now,zone:cn) == .stale,"P24 repeated drop stale")
+        }
+        w.manualOrder=["dated1":[ids[0],ids[0]],"dated0":[ids[4],ids[1]]]
+        check(w.sanitizeOrder() && w.manualOrder==nil,"P24 T09 invalid ranks rejected")
+    }
+    do {
+        var cases=0, valid=true
+        for count in 2...5 {
+            for mask in 0..<(1<<count) where mask.nonzeroBitCount>=2 {
+                var sample=WorkspaceData()
+                sample.items=(0..<count).map { i in
+                    PendingItem(title:String(i),dueDay:mask & (1<<i) == 0 ? "2026-12-15":"2026-12-14",createdAt:now.addingTimeInterval(Double(i)))
+                }
+                let all=sample.items.map(\.id)
+                sample.manualOrder=["dated1":all]
+                let active=sample.items.filter{$0.dueDay=="2026-12-14"}.map(\.id)
+                for source in active {
+                    let drag=sample.startMove(source,now:now,zone:cn)!
+                    for target in active where target != source {
+                        for after in [false,true] {
+                            var copy=sample
+                            let outcome=copy.move(drag,to:target,after:after,now:now,zone:cn)
+                            let week=copy.filtered(.week,now:now,timeZone:cn).map(\.id)
+                            let today=copy.filtered(.today,now:now,timeZone:cn).map(\.id)
+                            valid = valid && Set(week)==Set(all) && week.count==all.count &&
+                                all.indices.allSatisfy{active.contains(all[$0]) || week[$0]==all[$0]} &&
+                                today.filter{$0 != source}==active.filter{$0 != source} &&
+                                today.firstIndex(of:source)!-today.firstIndex(of:target)! == (after ? 1 : -1) &&
+                                outcome == (today==active ? .unchanged:.moved)
+                            cases+=1
+                        }
+                    }
+                }
+            }
+        }
+        check(valid && cases>0,"P24 all 2-5 slot masks and placements \(cases)")
+    }
     var d=WorkspaceData()
     d.items=[PendingItem(title:"逾期",dueDay:"2026-12-10"),PendingItem(title:"今天",dueDay:"2026-12-14"),PendingItem(title:"本周",dueDay:"2026-12-20"),PendingItem(title:"下周",dueDay:"2026-12-21"),PendingItem(title:"收件",dueDay:nil),PendingItem(title:"已处理",dueDay:"2026-12-14",status:.done)]
     check(d.filtered(.today,now:now,timeZone:cn).map(\.title)==["逾期","今天"],"today includes overdue only and same identities")

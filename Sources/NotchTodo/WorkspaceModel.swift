@@ -140,6 +140,37 @@ import SwiftUI
             rewardError=""
         } catch {rewardError=error.localizedDescription}
     }
+    var canReorder: Bool {
+        !closed && !readOnly && !dirty && !searching && !showingStats && !settingsOpen &&
+        data.selectedSection == .tasks && data.selectedRange != .completed &&
+        !data.form.open && data.edit == nil && selectedItem == nil
+    }
+
+    @discardableResult func finishMove(_ drag: TaskMove, to target: UUID, after: Bool) -> Bool {
+        guard canReorder, let repository else { return false }
+        var next = data
+        switch next.move(drag,to:target,after:after,now:now(),zone:timeZone) {
+        case .rejected, .unchanged: return false
+        case .stale: error="清单已变化，请重新拖动"; return false
+        case .moved: break
+        }
+        // No task edits, events or sync scheduling for a presentation-only change.
+        do {
+            try repository.save(next)
+            data=next
+            error=""
+            return true
+        } catch {
+            self.error="顺序未保存，请重试"
+            return false
+        }
+    }
+
+    private func loadWorkspace(_ repo: LocalRepository) throws {
+        var value = try repo.load()
+        error = value.sanitizeOrder() ? "部分排序记录无效，已按默认顺序显示" : ""
+        data = value
+    }
     func clearMessage(){if !dirty && !readOnly {error=""}}
     func toggleSettings(){
         guard flushPendingInput() else{return}
@@ -168,7 +199,7 @@ import SwiftUI
         self.directory=directory
         if let bytes=try? Data(contentsOf:directory.appendingPathComponent("review.json")),
            let saved=try? JSONDecoder().decode(ReviewConfig.self,from:bytes){reviewConfig=saved}
-        do{let repo=try LocalRepository(directory:directory);repository=repo;data=try repo.load()
+        do{let repo=try LocalRepository(directory:directory);repository=repo;try loadWorkspace(repo)
             do {try refreshSync();scheduleSync()}
             catch {self.error="同步设置读取失败，保留本机模式"}
             do {rewards=try RewardPreferences.load(in:directory)}
@@ -189,7 +220,7 @@ import SwiftUI
     }
     func reload(){
         guard !dirty else{error="有未保存输入，请先保存或复制，不能重新读取覆盖";return}
-        do{guard let repository else{throw WorkspaceError.closed};data=try repository.load();readOnly=false;error="";try refreshSync();scheduleSync()}
+        do{guard let repository else{throw WorkspaceError.closed};try loadWorkspace(repository);readOnly=false;try refreshSync();scheduleSync()}
         catch{readOnly=true;self.error="读取失败，原文件未覆盖："+error.localizedDescription}
     }
     // Publish a discrete action only after persistence. Live typing still retains dirty text.
@@ -198,13 +229,16 @@ import SwiftUI
         do {
             var next=data
             try action(&next)
+            next.sanitizeOrder(pruning:true)
             try repository.save(next);scheduleSync()
             data=next
             error=""
             return true
         }catch{self.error=error.localizedDescription;return false}
     }
-    func persistCommand(_ next: WorkspaceData) throws {
+    func persistCommand(_ candidate: WorkspaceData) throws {
+        var next=candidate
+        next.sanitizeOrder(pruning:true)
         guard !dirty,!readOnly,let repository else {throw WorkspaceError.closed}
         try repository.save(next);scheduleSync()
         data=next
