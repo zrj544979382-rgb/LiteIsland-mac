@@ -1,7 +1,7 @@
 import Foundation
 
 struct AppRelease {
-    static let current=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.6.0"
+    static let current=Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.9.0"
     private static let repo="zrj544979382-rgb/LiteIsland-mac"
     private struct Row:Decodable {let tag_name:String,draft:Bool}
     let tag:String

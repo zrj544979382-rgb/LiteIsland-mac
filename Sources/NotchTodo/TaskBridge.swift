@@ -59,6 +59,15 @@ import AppKit
     private static func execute(_ fields:[String:String],on w:WorkspaceModel,typing:Bool)throws->[[String:String]] {
         let action=fields["action"]
         if action=="list" && fields.count==1 {return w.data.items.filter{$0.status == .pending}.map(row)}
+        if action?.hasPrefix("award.")==true {
+            var book=w.book
+            let rows=try book.command(fields,today:DayKey.key(w.now(),timeZone:w.timeZone))
+            if book != w.book {
+                guard !w.dirty,w.data.edit==nil,!typing,!w.choosingImage else{throw WorkspaceError.invalid("正在编辑，稍后再试")}
+                guard w.updateBook({$0=book}) else{throw WorkspaceError.storage(w.error)}
+            }
+            return rows
+        }
         let edit=action=="edit"
         let keys:Set<String>=["title","context","priority","due","kind"]
         let allowed=keys.union(edit ? ["action","id","version"]:["action","id"])

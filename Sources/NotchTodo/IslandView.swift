@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum IslandPage { case ideas, preferences, daily }
+enum IslandPage { case ideas, preferences, daily, awards }
 
 extension WorkspaceModel {
     func openPage(_ target:IslandPage) {
@@ -88,7 +88,7 @@ struct IdeaView: View {
                 Label("记下灵感",systemImage:"pencil.and.outline").font(.headline)
                 Text("⌃⌥I").foregroundStyle(.secondary)
                 Spacer()
-                Button("多标签速记"){w.selectSection(.notes)}.buttonStyle(.plain).foregroundStyle(.blue)
+                Button("多标签速记"){w.selectSection(.notes)}.buttonStyle(.plain).foregroundStyle(.blue).uiAnchor("tab-速记",model:panel)
             }
             VStack {
                 TextEditor(text:Binding(get:{w.island.draft},set:w.typeIdea))
@@ -176,7 +176,11 @@ struct IslandSettings:View {
                 ForEach(Tone.allCases,id:\.self){ Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented)
             Divider()
+            DiaryOptions(w:w,panel:panel)
+            Divider()
             IdeaSyncSettings(w:w)
+            Divider()
+            IdeaSyncSettings(w:w,awards:true)
             Text(w.islandMessage).foregroundStyle(.secondary)
             Spacer()
         }.frame(maxWidth:.infinity,alignment:.leading) }

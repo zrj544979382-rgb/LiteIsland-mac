@@ -1,69 +1,41 @@
 # LiteIsland · 轻岛
 
-**Keep today's tasks at the top of your Mac.**
+A local-first Mac app for keeping a personal record of your work in the age of AI.
 
-Hover to see all P0 items due today or overdue, or the first two items if none are P0. Press Control + Option + I to capture an idea. Review completed work and choose what to keep in 成果. Click to open the full list, check something off and get back to work. On a display without a notch, a small progress ring takes its place.
+![Hover to see priorities, open today's tasks and look back at your showcase](media/09/launch.gif)
 
-[Download preview](https://github.com/zrj544979382-rgb/LiteIsland-mac/releases/tag/v0.6.0) · [Download 60-second demo · MP4 5.5 MB](https://raw.githubusercontent.com/zrj544979382-rgb/LiteIsland-mac/main/media/LiteIsland.mp4) · [中文](README.md)
+[Watch the 60-second demo](https://raw.githubusercontent.com/zrj544979382-rgb/LiteIsland-mac/v0.9.0/media/09/LiteIsland-09.mp4) · [Download v0.9.0 Preview](https://github.com/zrj544979382-rgb/LiteIsland-mac/releases/tag/v0.9.0) · [中文](README.md)
 
-![Opening LiteIsland and checking off the homepage copy task](media/action.gif)
+Apple Silicon · macOS 26 · Chinese interface · MIT. The download is ad hoc signed and has not been notarized by Apple. See the [installation guide](GUIDE.md#安装与更新).
 
-Hover over a task and drag the six dots next to its priority to reorder tasks within the same level. Today and This Week share the order. Press Esc to cancel.
+**v0.9.0 Preview.** Back up the complete data folder before upgrading. After recording milestones, do not reopen that database with an older version. Demos use native windows with sample data, simulated pointers and backgrounds.
 
-**v0.6.0 Preview** · Apple Silicon · macOS 26 · MIT · Chinese interface
+## Try it with your next project
 
-Download both files from the release and run `shasum -a 256 -c LiteIsland-0.6.0-arm64.dmg.sha256` in the download folder. Open the verified DMG and drag LiteIsland into Applications. The preview is ad hoc signed and not notarized. macOS may block it. Run only one copy at a time. Optional daily update checks open a download link on request.
+Press **Control + Option + I** to jot down an idea anywhere. Press **Command + Return** to save it. Search by text or tag when you need it again.
 
-## LiteIsland in 60 seconds
+![Saving an idea for a personal website](media/09/capture.gif)
 
-Click the cover to download the demo. See how to open the panel, finish a task and find it again.
+Hover at the top of your screen for all urgent tasks due today or overdue. If there are none, see the first two tasks. Press **Control + Option + Space** to open the panel. Drag the handle to reorder tasks with the same priority. **Command + F** finds completed tasks too.
 
-[![LiteIsland in 60 seconds · MP4 · 5.5 MB](media/cover.png)](https://raw.githubusercontent.com/zrj544979382-rgb/LiteIsland-mac/main/media/LiteIsland.mp4)
+![Finish three tasks and watch the progress ring change](media/09/finish.gif)
 
-## What's left today?
+## What will you remember a year from now?
 
-Click a title to edit it. Click its priority to cycle between urgent (red), normal (yellow) and later (blue). The progress arc responds to the highest remaining priority. Today includes overdue tasks.
+Writing copy and connecting a domain are tasks. Launching your first website might be an achievement. Choose what to keep. In 0.9 you can also record an experience independently, choose a grade, arrange your five favorite achievements and add milestones to an existing project.
 
-| Today | This week |
-| --- | --- |
-| ![Today](media/today.png) | ![This week](media/week.png) |
+![Add a milestone to the website and see it in the timeline](media/09/growth.gif)
 
-![The last three tasks go from pending to complete](media/finish.gif)
+The journal keeps the day's numbers and a space for your own words. Check individual changes in Statistics before relying on an AI review.
 
-## Capture an idea. Find it again.
+## Your data and your choices
 
-Keep notes in tabs and turn a note into a task. Press ⌘F to search titles and descriptions, including completed tasks.
+Tasks and ideas work without a model or Feishu. LiteIsland stores records in SQLite on your Mac. Back up the whole data folder to include separate files. Clipboard history is off by default. Local files do not all have additional encryption.
 
-| Quick notes | Search |
-| --- | --- |
-| ![Notes](media/notes.png) | ![Search results](media/search.png) |
+Optional AI features share one OpenAI-compatible configuration or use local Ollama. Remote models receive only the inputs for the selected feature. These can include new idea text, completed task titles or recent task changes. Review the preview before sending a period summary. Automatic tags, daily messages and achievement suggestions have separate switches.
 
-## Review the week or year
+Optional Feishu sync is one-way. In 0.9, opt in to send new achievements and milestones to linked tables. Journal entries, cover images, achievement tags, links and private purpose notes stay local.
 
-The app computes your totals locally. The example shows six new tasks and three completions. Those nine changes are **three completed tasks**. The model's wording can be misleading. Use 核对记录 to check the underlying records.
+[Chinese guide](GUIDE.md) · [Source and build instructions](GUIDE.md#从源码运行) · [Report an issue](https://github.com/zrj544979382-rgb/LiteIsland-mac/issues)
 
-| Local counts | Request preview |
-| --- | --- |
-| ![Activity this week](media/stats.png) | ![Preview before sending](media/request.png) |
-
-AI is optional. Choose an OpenAI-compatible HTTPS endpoint or local Ollama. For manual reviews, only after confirmation does LiteIsland send totals and up to 20 recent changes including current titles, dates, priorities, actions and status. Descriptions, notes, clipboard contents and task IDs stay out of this request. Under 设置 → 灵感与成果, enter your own Base URL, model and API key, then select 保存配置. The macOS Keychain stores your key for reuse after relaunch. Select 忘记密钥 to remove it. Three optional features use this same connection independently: tags send up to 3,000 characters of a newly collected idea, greetings send a count and tone, and outcome suggestions send completed titles, counts and numbered positions. These are disabled by default. Remote providers may charge you.
-
-## Use another display
-
-When the panel is collapsed and unpinned, pause at the top center of the other display.
-
-![Illustration of changing displays](media/displays.gif)
-
-## Local data and shortcuts
-
-Tasks, drafts, notes and events are stored locally. Clipboard history and one-way Feishu sync are opt-in. Back up the entire application data folder separately. Database snapshots retain the first snapshot for each of the last seven active dates. Restore into a new folder with the script and verify it before switching.
-
-| Action | Shortcut |
-| --- | --- |
-| Toggle the panel | Control + Option + Space |
-| Search | Command + F |
-| Go back or collapse | Esc |
-
-[Detailed guide in Chinese](GUIDE.md) · [Report a problem](https://github.com/zrj544979382-rgb/LiteIsland-mac/issues) · [MIT license](https://github.com/zrj544979382-rgb/LiteIsland-mac/blob/main/LICENSE)
-
-Screens use native views from the public v0.2.0 code with fictional data. The backdrop, glass base, pointer and display layout are composited. Timing is compressed.
+Please remove personal data and credentials from bug reports.

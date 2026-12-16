@@ -71,7 +71,13 @@ struct WorkspaceData:Codable,Equatable {
     var selectedSection:WorkspaceSection = .tasks;var selectedRange:ItemRange = .today;var selectedItemID:UUID?;var draft=TaskDraft()
     func validate()throws {
         func require(_ condition:Bool,_ message:String)throws {if !condition{throw WorkspaceError.invalid(message)}}
-        try require(schemaVersion==1,"数据版本不受支持，原文件已保留")
+        let groups=island?.daily?.groups ?? []
+        try require(Set(groups.map(\.id)).count==groups.count,"成果 ID 重复")
+        if let seats=island?.daily?.seats {
+            let ids=seats.compactMap{$0}
+            try require(seats.count==5 && Set(ids).count==ids.count && Set(ids).isSubset(of:Set(groups.map(\.id))),"展柜席位无效")
+        }
+        try require(schemaVersion==1 || (schemaVersion==2 && island?.daily != nil),"数据版本不受支持，原文件已保留")
         try require(notes.count<=WorkspaceLimits.notes && notes.filter{!$0.archived}.count<=WorkspaceLimits.openNotes,"速记数量超过上限（共50篇/打开20篇）")
         try require(Set(items.map(\.id)).count==items.count && Set(notes.map(\.id)).count==notes.count,"数据存在重复ID")
         if let e=edit {

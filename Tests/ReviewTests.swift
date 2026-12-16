@@ -20,6 +20,8 @@ import Foundation
         precondition(!facts.contains("secret-id") && facts.contains("24") && facts.contains("[20]") && !facts.contains("[21]"))
         precondition(!ReviewConfig.validReferences("虚构 [21]",facts:facts))
         precondition(ReviewConfig.validReferences("核实 [1]",facts:facts))
+        precondition(!ReviewConfig.validReferences("**[1]**",facts:facts))
+        precondition(!ReviewConfig.validReferences("[1][2]。",facts:facts))
         let empty=HistorySummary(interval:period,baseline:Date(),events:[])
         precondition(ReviewConfig.facts(empty,tasks:[],zone:.current).isEmpty)
         let response=Data(#"{"choices":[{"message":{"content":"建议 [1]"}}]}"#.utf8)

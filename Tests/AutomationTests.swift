@@ -13,6 +13,40 @@ import Foundation
     state.draft="旧内容"
     _ = try state.capture(Date())
     let target=IdeaTarget(base:"baseTest",table:"tblIdeas")
+    let done=PendingItem(title:"课程首次交付",status:.done,completedAt:Date())
+    var daily=DailyBook()
+    try daily.collect(done,day:"2026-12-15")
+    let award=daily.groups[0]
+    precondition(award.category=="课程")
+    var scoped=Island()
+    scoped.awardSync=IdeaQueue(target:IdeaTarget(base:"baseTest",table:"tblAwards"))
+    scoped.replaceBook(daily,now:Date())
+    scoped.replaceBook(daily,now:Date())
+    precondition(scoped.awardSync?.pending.count==1)
+    let entry=scoped.awardSync!.pending[0]
+    let fields=["成果ID","成果名称","分类","完成日期"]
+    var attempts=0
+    try scoped.awardSync!.target.send(entry){ command in
+        if command.path.hasSuffix("search") {
+            return ["fields":fields,"data":[],"record_id_list":[],"has_more":false]
+        }
+        let body=try JSONSerialization.jsonObject(with:command.body) as! [String:String]
+        precondition(Set(body.keys)==Set(fields) && body["成果名称"]==done.title)
+        attempts+=1
+        return ["record_id_list":["recOK"]]
+    }
+    try scoped.awardSync!.target.send(entry){ command in
+        precondition(command.path.hasSuffix("search"))
+        return ["fields":fields,"data":[[award.id.uuidString,done.title,"课程","2026-12-15"]],"record_id_list":["recOK"],"has_more":false]
+    }
+    let second=PendingItem(title:"合并来源",status:.done,completedAt:Date())
+    try daily.collect(second,day:"2026-12-15",into:award.id)
+    scoped.replaceBook(daily,now:Date())
+    precondition(scoped.awardSync?.pending.count==1)
+    daily.undo(done.id)
+    scoped.replaceBook(daily,now:Date())
+    precondition(scoped.awardSync?.pending.isEmpty==true && attempts==1)
+    print("PASS award projection, deduplication, undo")
     state.ideaSync=IdeaQueue(target:target)
     state.draft="课程交付"
     let new=try state.capture(Date())

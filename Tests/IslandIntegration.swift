@@ -4,6 +4,13 @@ import Foundation
         let dir=FileManager.default.temporaryDirectory.appendingPathComponent("island-"+UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:dir)}
         let w=WorkspaceModel(directory:dir,cliPath:{nil})
+        try FileManager.default.setAttributes([.posixPermissions:0o500],ofItemAtPath:dir.path)
+        w.setDiary{$0.mode = .fixed}
+        precondition(!w.diaryError.isEmpty && w.diary.mode == .smart)
+        try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:dir.path)
+        w.setDiary{$0.mode = .fixed}
+        precondition(w.diaryError.isEmpty && w.diary.mode == .fixed)
+        print("PASS preferences recover after transient write failure")
         let now=Date(), date=Calendar.current.date(byAdding:.day,value:-1,to:now)!
         let day=DayKey.key(date,timeZone:w.timeZone)
         let a=PendingItem(title:"PRIVATE_ITEM",status:.done,completedAt:date)
@@ -102,6 +109,10 @@ import Foundation
         assert "PRIVATE" not in str(req)
         if sys.argv[3].endswith("/search"):
             print(json.dumps(dict(fields=req["select_fields"],record_id_list=[],data=[],has_more=False)))
+        elif "tblAwards" in sys.argv[3]:
+            assert set(req)=={"成果ID","成果名称","完成日期","分类"} and req["成果名称"]=="课程交付"
+            (base/"award").write_text("ok")
+            print(json.dumps(dict(record_id_list=["recAward"])))
         else:
             assert req["灵感原文"]=="新产品" and req["标签"]==["产品"]
             assert set(req)=={"灵感原文","标签","灵感ID","收录时间"}
@@ -114,13 +125,23 @@ import Foundation
         try sync.saveSync(SyncSettings(base:"baseFake",table:"tblTasks"))
         sync.toggleTags(false)
         sync.setIdeaTarget("tblIdeas")
+        sync.setIdeaTarget("tblIdeas",awards:true)
+        precondition(sync.island.awardSync==nil)
+        sync.setIdeaTarget("tblAwards",awards:true)
+        precondition(sync.island.awardSync?.pending.isEmpty==true)
+        let delivery=PendingItem(title:"课程交付",status:.done,completedAt:date)
+        precondition(sync.commit{$0.items.append(delivery)})
+        precondition(sync.updateBook{try $0.collect(delivery,day:day)})
+        sync.typeLine(day,"PRIVATE_LINE")
         sync.typeIdea("新产品")
         sync.saveIdea()
         precondition(sync.island.ideaSync?.pending.count==1)
         sync.close()
         let resumed=WorkspaceModel(directory:dir,cliPath:{fake.path})
-        try await Task.sleep(nanoseconds:4_000_000_000)
+        try await Task.sleep(nanoseconds:6_000_000_000)
         precondition(resumed.island.ideaSync?.pending.isEmpty==true && FileManager.default.fileExists(atPath:dir.appendingPathComponent("sent").path))
+        precondition(resumed.island.awardSync?.pending.isEmpty==true && FileManager.default.fileExists(atPath:dir.appendingPathComponent("award").path))
+        print("PASS separate tables, concurrent queues, no diary or purpose and no historical backfill")
         resumed.close()
         print("PASS capture -> SQLite -> cold restart -> async CLI fixture -> ack")
         print("PASS SQLite full notes + two drafts, catch-up, read, collect, purpose, merge, undo, cold restart, isolated request payloads, switch-off race, offline fallback")

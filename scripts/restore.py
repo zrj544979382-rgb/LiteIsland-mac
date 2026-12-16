@@ -31,6 +31,7 @@ with (root / "instance.lock").open("a") as lock:
             island = payload.get("island")
             if island:
                 island.pop("ideaSync", None)
+                island.pop("awardSync", None)
                 island.pop("tagsProvider", None)
                 daily = island.get("daily") or {}
                 daily.pop("provider", None)

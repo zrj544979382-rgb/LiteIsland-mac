@@ -12,8 +12,8 @@ ROOT = Path(os.environ.get("NOTCHTODO_DATA_DIR") or
             Path.home() / "Library/Application Support/LiteIsland")
 
 def send(command):
-    if not isinstance(command, dict) or command.get("action") not in ("list", "add", "edit"):
-        raise ValueError("仅支持 list、add、edit")
+    if not isinstance(command, dict) or command.get("action") not in ("list", "add", "edit", "award.list", "award.add", "award.advance"):
+        raise ValueError("仅支持 list、add、edit、award.list、award.add、award.advance")
     if any(not isinstance(value, str) for value in command.values()):
         raise ValueError("所有字段须为字符串")
     if not ROOT.is_dir() or ROOT.is_symlink():

@@ -19,14 +19,23 @@ import Carbon
         }
         func click(_ point:NSPoint,_ window:NSWindow) async {mouse(.leftMouseDown,point,window);mouse(.leftMouseUp,point,window);await settle()}
         func escape() async {for type:NSEvent.EventType in [.keyDown,.keyUp]{if let e=NSEvent.keyEvent(with:type,location:.zero,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:c.panel.windowNumber,context:nil,characters:"\u{1b}",charactersIgnoringModifiers:"\u{1b}",isARepeat:false,keyCode:53){NSApp.postEvent(e,atStart:false)}};await settle()}
-        func clickID(_ id:String) async {
+        func clickID(_ id:String,input:Bool=false) async {
             guard let frame=c.model.controlFrames[id],!frame.isEmpty else{check(false,"actual laid-out control exists "+id);return}
             check(true,"actual laid-out control frame "+id,String(describing:frame))
-            await click(NSPoint(x:frame.midX,y:c.panel.frame.height-frame.midY),c.panel)
+            let point=NSPoint(x:frame.midX,y:c.panel.frame.height-frame.midY)
+            if !NSApp.isActive,let down=NSEvent.mouseEvent(with:.leftMouseDown,location:point,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:c.panel.windowNumber,context:nil,eventNumber:eventNumber,clickCount:1,pressure:1) {
+                // Text fields track synchronously. Inactive windows need direct button events.
+                if input {mouse(.leftMouseUp,point,c.panel)}
+                c.panel.sendEvent(down)
+                if !input,let up=NSEvent.mouseEvent(with:.leftMouseUp,location:point,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:c.panel.windowNumber,context:nil,eventNumber:eventNumber,clickCount:1,pressure:0) {
+                    c.panel.sendEvent(up)
+                }
+                await settle()
+            } else {await click(point,c.panel)}
         }
-        func snapshot(_ name:String) {
-            guard let view=c.panel.contentView else{check(false,"snapshot "+name);return}
-            c.panel.displayIfNeeded();view.layoutSubtreeIfNeeded()
+        func snapshot(_ name:String,_ window:NSWindow?=nil) {
+            guard let view=(window ?? c.panel).contentView else{check(false,"snapshot "+name);return}
+            (window ?? c.panel).displayIfNeeded();view.layoutSubtreeIfNeeded()
             guard let bitmap=view.bitmapImageRepForCachingDisplay(in:view.bounds) else{check(false,"snapshot "+name);return}
             view.cacheDisplay(in:view.bounds,to:bitmap)
             do{guard let data=bitmap.representation(using:.png,properties:[:]) else{throw CocoaError(.fileWriteUnknown)};try data.write(to:output.appendingPathComponent(name+".png"));check(bitmap.pixelsWide > 0 && bitmap.pixelsHigh > 0,"native snapshot "+name,"\(bitmap.pixelsWide)x\(bitmap.pixelsHigh)")}catch{check(false,"snapshot "+name,String(describing:error))}
@@ -42,7 +51,7 @@ import Carbon
             exit(failures==0 && rows.count>0 ? 0:1)
         }
         func nativeText(_ id:String,_ text:String) async {
-            await clickID(id)
+            await clickID(id,input:true)
             guard let frame=c.model.controlFrames[id],let root=c.panel.contentView else{check(false,"native input layout exists "+id);return}
             let point=NSPoint(x:frame.midX,y:c.panel.frame.height-frame.midY)
             func inputViews(_ view:NSView)->[NSView]{var result:[NSView]=[];if (view is NSTextField || view is NSTextView) && view.convert(view.bounds,to:nil).contains(point){result.append(view)};for child in view.subviews{result += inputViews(child)};return result}
@@ -51,12 +60,164 @@ import Carbon
                 if let field=view as? NSTextField{return field.currentEditor() === c.panel.firstResponder}
                 return view === c.panel.firstResponder
             }
-            guard focused,let client=c.panel.firstResponder as? NSTextInputClient else{check(false,"native mouse focus reaches intended input "+id,"key=\(c.panel.isKeyWindow) active=\(NSApp.isActive); no text injected into wrong field");return}
+            guard focused,let client=c.panel.firstResponder as? NSTextInputClient else{check(false,"native mouse focus reaches intended input "+id,"key=\(c.panel.isKeyWindow) active=\(NSApp.isActive); first=\(String(describing:type(of:c.panel.firstResponder as AnyObject))) targets=\(targets.count); no text injected into wrong field");return}
             if let editor=c.panel.firstResponder as? NSTextView {editor.selectAll(nil)}
             client.insertText(text,replacementRange:NSRange(location:NSNotFound,length:0));await settle(0.2)
         }
         func disk()->WorkspaceData? {
             return try? LocalRepository.read(Database(c.workspace.directory.appendingPathComponent("workspace.sqlite"),readOnly:true))
+        }
+        #if DIARY_PREVIEW
+        if CommandLine.arguments.contains("--cabinet-check") {
+            let w=c.workspace
+            guard w.book.groups.isEmpty else{check(false,"isolated fixture");finish()}
+            if let url=Bundle.main.url(forResource:"GoldCrest",withExtension:"png"),
+               let bytes=try? Data(contentsOf:url),let frame=NSBitmapImageRep(data:bytes) {
+                let center=frame.colorAt(x:frame.pixelsWide/2,y:frame.pixelsHigh/2)
+                check(frame.hasAlpha && (center?.alphaComponent ?? 1)<0.05,"S crest leaves cover visible")
+            } else {check(false,"S crest packaged")}
+            check(w.updateBook{book in
+                try book.seedCabinet()
+            },"seed five isolated awards")
+            c.send(.click);await settle(0.5)
+            await clickID("awards");await settle(0.5);snapshot("cabinet")
+            await clickID("cabinet-edit")
+            await clickID("seat-1");await settle()
+            await clickID("unpin")
+            check(w.book.seats?[1]==nil && w.book.groups.count==5,"remove from cabinet only")
+            await clickID("cabinet-edit")
+            await clickID("growth-tab-1");await settle(0.4);snapshot("timeline")
+            await clickID("new-award");await settle()
+            await nativeText("new-name","测试作品")
+            await clickID("new-save");await settle(0.4)
+            check(disk()?.island?.daily?.groups.first?.displayName=="测试作品","create award from native form")
+            snapshot("details")
+            if let id=w.book.groups.first?.id {
+                await clickID("advance-"+id.uuidString);await settle()
+                await nativeText("new-name","开放试用")
+                await clickID("new-save");await settle(0.4)
+                check(disk()?.island?.daily?.groups.first?.events?.first?.title=="开放试用","native milestone persisted")
+            }
+            do {
+                let key=UUID().uuidString
+                c.panel.makeFirstResponder(nil)
+                for _ in 1...2 {
+                    let nonce=UUID().uuidString
+                    let req:[String:Any]=["nonce":nonce,"issued":Date().timeIntervalSince1970,"command":["action":"award.add","id":key,"name":"桥接作品","day":"2025-01-01"]]
+                    try JSONSerialization.data(withJSONObject:req).write(to:w.directory.appendingPathComponent("request.json"))
+                    TaskBridge().poll(w,panel:c.panel)
+                    let result=try Data(contentsOf:w.directory.appendingPathComponent("result.json"))
+                    let reply=try JSONSerialization.jsonObject(with:result) as? [String:Any]
+                    check(reply?["ok"] as? Bool==true && reply?["nonce"] as? String==nonce,"bridge reply")
+                }
+                check(disk()?.island?.daily?.groups.filter{$0.id.uuidString==key}.count==1,"bridge retry once")
+                let photo=w.directory.appendingPathComponent("cover.png")
+                try FileManager.default.copyItem(at:Bundle.main.url(forResource:"Badges",withExtension:"png")!,to:photo)
+                let data=try RewardPreferences.imported(photo,badge:true)
+                let id=w.book.groups[0].id
+                check(w.updateBook{try $0.cover(id,1,data)},"save thumbnail")
+                try FileManager.default.removeItem(at:photo)
+                check(disk()?.island?.daily?.groups.first?.photo.flatMap{NSImage(data:$0)} != nil,"image after moving original")
+                check((try? RewardPreferences.imported(w.directory.appendingPathComponent("result.json"),badge:true))==nil,"reject malformed image")
+            }catch{check(false,"bridge/photo",error.localizedDescription)}
+            finish()
+        }
+        if CommandLine.arguments.contains("--growth-check") {
+            let demo=DiaryPreview(testDirectory:c.workspace.directory.appendingPathComponent("demo"))
+            await settle(0.6)
+            check(demo.w.page == .daily && demo.w.data.items.count==3,"independent sample")
+            let tabs=["tab-待我处理","ideas","daily","awards","stats","tab-剪贴板"]
+            check(tabs.allSatisfy{demo.panel.controlFrames[$0] != nil},"preview six pages")
+            snapshot("sample",demo.window)
+            check(demo.w.updateBook{try $0.seedCabinet()},"sample awards")
+            for id in ["awards","stats","ideas","daily"] {
+                guard let frame=demo.panel.controlFrames[id] else {check(false,id);continue}
+                let pos=NSPoint(x:frame.midX,y:560-frame.midY)
+                for type in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
+                    if let e=NSEvent.mouseEvent(with:type,location:pos,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:demo.window.windowNumber,context:nil,eventNumber:eventNumber,clickCount:1,pressure:1) {demo.window.sendEvent(e)}
+                }
+                await settle()
+                let actual=demo.w.showingStats ? "stats":demo.w.page == .awards ? "awards":demo.w.page == .ideas ? "ideas":"daily"
+                check(actual==id,"sample window "+id)
+                if id=="awards" {await settle(0.4);snapshot("showcase",demo.window)}
+            }
+            demo.w.close()
+            finish()
+        }
+        #endif
+        if CommandLine.arguments.contains("--diary-cold") {
+            let w=c.workspace
+            check(w.diary.mode == .fixed && w.diary.fixed == .leaf,"fixed preference on restart")
+            c.send(.click);await settle()
+            await clickID("daily")
+            check(w.diaryScene == .leaf,"cold leaf rendered")
+            finish()
+        }
+        if CommandLine.arguments.contains("--diary-check") {
+            let w=c.workspace
+            guard w.data.items.isEmpty,!w.hasSavedKey else{finish()}
+            let yesterday=Calendar.current.date(byAdding:.day,value:-1,to:w.now())!
+            let a=PendingItem(title:"梳理课程主题",status:.done,priority:.high,completedAt:yesterday)
+            let b=PendingItem(title:"整理演示素材",status:.done,completedAt:yesterday)
+            check(w.commit{data in
+                data.items=[a,b].map{var item=$0;item.status = .pending;item.completedAt=nil;return item}
+            },"synthetic additions")
+            check(w.commit{$0.items=[a,b]},"two synthetic completions")
+            w.setDiary{$0.mode = .clock;$0.reset()}
+            c.send(.click);await settle(0.4)
+            await clickID("daily")
+            var themes=Set<DiaryScene>()
+            for _ in 0..<6 {
+                themes.insert(w.diaryScene)
+                snapshot("scene-"+String(w.diaryScene.rawValue))
+                await clickID("diary-next")
+            }
+            check(themes.count==6,"six distinct images")
+            await clickID("diary-options")
+            await clickID("mode-固定主题")
+            await clickID("theme-2")
+            snapshot("options")
+            await clickID("diary-options")
+            check(w.diaryScene == .leaf && c.model.controlFrames["diary-next"]==nil,"fixed selected")
+            await clickID("stats")
+            await clickID("review-start")
+            await clickID("local-review")
+            check(w.stats?.unique("完成")==2,"weekly distinct completions")
+            check(w.stats?.repeatDelays==0,"no invented recurring delays")
+            snapshot("week")
+            await clickID("review-facts")
+            check(c.model.controlFrames["diary-options"]==nil,"evidence expanded")
+            await clickID("review-facts")
+            check(c.model.controlFrames["insights"] != nil && c.model.controlFrames["diary-options"] == nil,"independent analysis")
+            await clickID("review-back")
+            for span in HistorySpan.allCases {
+                await clickID("stats-"+span.rawValue)
+                check(w.span==span && w.stats?.unique("完成")==2 && c.model.controlFrames["growth-counts"] != nil,"summary "+span.label)
+                if span == .quarter || span == .month {
+                    await clickID("stats-prev");check(w.stats?.events.isEmpty==true,"previous period")
+                    await clickID("stats-now");snapshot(span.rawValue)
+                }
+            }
+            await clickID("stats-year")
+            await clickID("review-start")
+            await clickID("local-review")
+            snapshot("year")
+            await clickID("review-reset")
+            if let value=ProcessInfo.processInfo.environment["DIARY_TEST_PORT"],let port=UInt16(value) {
+                w.reviewConfig.base="http://127.0.0.1:"+String(port)+"/v1"
+                w.reviewConfig.model="fixture"
+                await settle()
+                await clickID("review-submit")
+                for _ in 0..<50 {
+                    if c.model.controlFrames["review-facts"] != nil {break}
+                    await settle(0.1)
+                }
+                check(c.model.controlFrames["review-facts"] != nil,"API result rendered")
+                snapshot("api")
+            }
+            await escape()
+            check(c.machine.state == .compact,"escape closes review")
+            finish()
         }
         if CommandLine.arguments.contains("--ai-settings-check") {
             let w=c.workspace
@@ -90,13 +251,15 @@ import Carbon
             let item=PendingItem(title:"示例网站已交付使用",status:.done,completedAt:date)
             check(w.commit{$0.items=[item]},"seed simulated delivery")
             c.send(.click)
-            await settle()
-            await clickID("daily")
+            await settle(0.55)
+            await clickID("awards")
             await settle(0.4)
-            check(w.validSuggestions(w.reportDay)?.selected.first?.id==item.id && w.book.groups.isEmpty,"suggestion not auto-collected")
+            check(w.pendingAwardDay==w.awardDay && w.validSuggestions(w.awardDay)?.selected.first?.id==item.id && w.book.groups.isEmpty,"suggestion not auto-collected")
+            await clickID("awards")
+            await clickID("growth-tab-2")
             snapshot("candidate")
             await clickID("ignore-suggestion")
-            check(w.validSuggestions(w.reportDay)?.selected.isEmpty==true,"ignore candidate")
+            check(w.pendingAwardDay==nil && w.validSuggestions(w.awardDay)?.selected.isEmpty==true,"ignore candidate")
             await clickID("settings")
             await clickID("island-prefs")
             snapshot("settings")
@@ -107,13 +270,14 @@ import Carbon
             c.send(.click)
             await settle(0.45)
             let w=c.workspace
-            let ids=["tab-待我处理","tab-速记","tab-剪贴板","ideas","daily","stats"]
+            let ids=["tab-待我处理","ideas","daily","awards","stats","tab-剪贴板"]
             let frames=ids.compactMap{c.model.controlFrames[$0]}
-            check(frames.count==6 && frames.allSatisfy{$0.height>=34 && abs($0.height-frames[0].height)<1},"consistent six tab heights")
+            check(frames.count==6 && c.model.controlFrames["tab-速记"]==nil && frames.allSatisfy{$0.height>=34 && abs($0.height-frames[0].height)<1},"consistent top tabs")
             for id in ids {
                 await clickID(id)
-                let selected=w.page == .ideas ? "ideas" : w.page == .daily ? "daily" : w.showingStats ? "stats" : "tab-"+w.data.selectedSection.label
+                let selected=w.page == .ideas ? "ideas" : w.page == .daily ? "daily" : w.page == .awards ? "awards" : w.showingStats ? "stats" : "tab-"+w.data.selectedSection.label
                 check(selected==id,"selected "+id)
+                if id=="ideas" {await clickID("tab-速记");check(w.data.selectedSection == .notes,"nested notes");await clickID("ideas")}
                 if id=="ideas" || id=="daily" {snapshot("navigation-"+id)}
             }
             await clickID("settings")
@@ -123,9 +287,34 @@ import Carbon
             check(w.page == nil && !w.showingSync && !w.showingUpdates,"general")
             finish()
         }
+        if CommandLine.arguments.contains("--archive-cold") {
+            let w=c.workspace
+            w.rollDay()
+            check(w.book.archive?.count==1 && w.book.archive?.values.first?.count==1 && w.book.lines?.values.first=="本地一句话","cold frozen journal")
+            finish()
+        }
+        if CommandLine.arguments.contains("--archive-check") {
+            let w=c.workspace
+            let date=Calendar.current.date(byAdding:.day,value:-2,to:w.now())!
+            let day=DayKey.key(date,timeZone:w.timeZone)
+            let a=PendingItem(title:"旧标题",status:.done,priority:.high,completedAt:date)
+            check(w.commit{$0.items=[a]},"seed")
+            w.rollDay()
+            c.send(.click);await settle(0.45)
+            await clickID("daily");w.selectDay(day);await settle()
+            await nativeText("day-line","本地一句话")
+            let first=w.book.archive?[day]
+            check(first?.high==1 && first?.names=="旧标题","archive")
+            check(w.commit{$0.items[0].status = .pending;$0.items[0].completedAt=nil},"reopen")
+            w.rollDay()
+            check(first != nil && w.book.archive?[day]==first && w.book.groups.isEmpty,"no rewrite or collect")
+            snapshot("archive")
+            finish()
+        }
         if CommandLine.arguments.contains("--daily-cold") {
             let book=c.workspace.book
             check(book.groups.first?.sources.count==1 && book.groups.first?.purpose=="已用于授课","cold purpose & undo")
+            check(book.groups.first?.name=="课程第一版","custom title persisted")
             check(!c.workspace.unread,"cold read state")
             finish()
         }
@@ -137,13 +326,22 @@ import Carbon
             check(w.commit{$0.items=[a,b]},"seed isolated")
             w.rollDay()
             check(w.unread,"unread on catch-up")
+            w.openAwards();check(w.unread && w.reportDay.isEmpty,"independent unread");w.selectSection(.tasks)
             c.send(.click)
             await settle(0.45)
+            check(w.page == nil && w.unread && w.data.selectedSection == .tasks,"main keeps unread")
+            c.send(.dismiss);w.selectSection(.notes);c.toggleFromKey(at:NSEvent.mouseLocation)
+            check(w.unread && w.data.selectedSection == .tasks,"shortcut keeps unread")
+            c.send(.dismiss);c.send(.hoverEntered);await settle(0.4)
+            await clickID("preview-diary");await settle(0.4)
             check(w.page == .daily && !w.unread,"open unread recap")
+            await clickID("awards")
+            await clickID("growth-tab-2")
             await clickID("collect-"+a.id.uuidString)
             check(w.book.groups.count==1,"collect","key=\(c.panel.isKeyWindow) active=\(NSApp.isActive) page=\(String(describing:w.page)) error=\(w.error)")
             snapshot("daily")
-            await clickID("library")
+            await clickID("library");await settle(0.4)
+            await nativeText("award-title","课程第一版");snapshot("library")
             await nativeText("purpose-"+(w.book.groups.first?.id.uuidString ?? ""),"已用于授课")
             await clickID("day-back")
             await clickID("merge-"+b.id.uuidString)
@@ -446,7 +644,7 @@ import Carbon
                 check(c.machine.state == .expanded && c.workspace.data.selectedSection == expected.selectedSection,"menu restores saved section in same native panel")
                 await clickID("tab-待我处理")
                 check(c.model.controlFrames["draft-title"] != nil && c.workspace.data.draft==expected.draft,"cold native composer displays saved unfinished draft")
-                await clickID("tab-速记")
+                await clickID("ideas");await clickID("tab-速记")
                 check(c.workspace.selectedNote?.id==expected.selectedNoteID && c.workspace.selectedNote?.body==expected.notes.first(where:{$0.id==expected.selectedNoteID})?.body,"cold native note editor bound to original note identity")
             }catch{check(false,"cold restore setup or result "+error.localizedDescription)}
             finish()
@@ -585,7 +783,7 @@ import Carbon
             check(board.string(forType:.string)=="需要保留" && u.message=="已复制","copy reads back actual text")
             await clickID("clip-edit-"+id.uuidString)
             await nativeText("clip-text","保留新版")
-            await clickID("tab-速记");await clickID("tab-剪贴板")
+            await clickID("ideas");await clickID("tab-速记");await clickID("tab-剪贴板")
             check(u.editing?.id==id && u.text=="保留新版","edit survives tab change")
             await clickID("clip-save")
             check(u.clips.entries.contains{$0.text=="保留新版"},"edited fixed saved")
@@ -868,7 +1066,7 @@ import Carbon
         snapshot("03-expanded")
         mouse(.mouseMoved,NSPoint(x:-10,y:-10),c.panel);await settle(0.45)
         check(c.machine.state == .expanded,"native expanded persists on leave")
-        await clickID("tab-速记");check(c.workspace.data.selectedSection == .notes,"native notes tab")
+        await clickID("ideas");await clickID("tab-速记");check(c.workspace.data.selectedSection == .notes,"native notes tab")
         await clickID("tab-剪贴板");check(c.workspace.data.selectedSection == .clipboard,"native clipboard tab")
         await clickID("tab-待我处理");check(c.workspace.data.selectedSection == .tasks,"native tasks tab")
         await clickID("collapse");check(c.machine.state == .compact,"native collapse button")
@@ -1060,7 +1258,7 @@ import Carbon
             await clickID("item-toggle-"+first.id.uuidString);check(c.workspace.data.items.first{$0.id==first.id}?.status == .pending,"native row reopens same record")
         }else{check(false,"native created task baseline exists")}
         await clickID("range-today");snapshot("04-populated-tasks")
-        await clickID("tab-速记");await clickID("new-note")
+        await clickID("ideas");await clickID("tab-速记");await clickID("new-note")
         let noteA=c.workspace.data.selectedNoteID
         await nativeText("note-title","速记A");await nativeText("note-body","A 的独立原文\n第二行保留")
         await clickID("new-note");let noteB=c.workspace.data.selectedNoteID
@@ -1076,11 +1274,11 @@ import Carbon
             await clickID("note-tab-"+noteB.uuidString);await clickID("note-convert")
             let linked=c.workspace.data.items.first{$0.sourceNoteID==noteB};let linkedCount=c.workspace.data.items.count
             check(linked?.context=="B 的独立原文" && c.workspace.data.selectedSection == .tasks,"native note conversion preserves source and opens task")
-            await clickID("tab-速记");await clickID("note-convert")
+            await clickID("ideas");await clickID("tab-速记");await clickID("note-convert")
             check(c.workspace.data.items.count==linkedCount,"native repeat note conversion creates no duplicate")
-            await clickID("tab-速记");await nativeText("note-body","B 修改后的独立原文");await clickID("note-convert")
+            await clickID("ideas");await clickID("tab-速记");await nativeText("note-body","B 修改后的独立原文");await clickID("note-convert")
             check(c.workspace.data.items.count==linkedCount+1 && c.workspace.data.items.filter{$0.sourceNoteID==noteB}.count==2,"native modified note revision converts separately")
-            await clickID("tab-速记");await nativeText("note-body",String(repeating:"长",count:5001));let beforeLong=c.workspace.data.items.count;await clickID("note-convert")
+            await clickID("ideas");await clickID("tab-速记");await nativeText("note-body",String(repeating:"长",count:5001));let beforeLong=c.workspace.data.items.count;await clickID("note-convert")
             check(c.workspace.data.items.count==beforeLong && c.workspace.selectedNote?.body.count==5001 && !c.workspace.error.isEmpty,"native overlong conversion rejects without losing note")
             await nativeText("note-body","B 写失败前的已保存内容")
             let oldDisk=disk()
@@ -1097,7 +1295,7 @@ import Carbon
             }catch{try? FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:c.workspace.directory.path);check(false,"native write-failure fixture "+error.localizedDescription)}
             snapshot("05-populated-notes")
             await clickID("tab-待我处理");await clickID("new-task");await nativeText("draft-title","恢复用的未提交草稿");await nativeText("draft-context","这段背景应在新进程中继续存在");await clickID("draft-kind-decide");await clickID("draft-due-tomorrow")
-            await clickID("tab-速记")
+            await clickID("ideas");await clickID("tab-速记")
             check(c.workspace.data.draft.open && c.workspace.data.draft.title=="恢复用的未提交草稿" && c.workspace.data.selectedNoteID==noteB,"native unfinished draft and selected note retained together")
             do{try JSONEncoder().encode(c.workspace.data).write(to:output.appendingPathComponent("workspace-expected.json"));check(!c.workspace.dirty && disk()==c.workspace.data,"native final snapshot equals committed store")}
             catch{check(false,"native restore fixture write "+error.localizedDescription)}

@@ -3,6 +3,7 @@ import Foundation
 struct SyncSettings:Codable,Equatable {
     var base="",table="",key="任务ID",title="标题",day="日期",priority="优先级",status="状态"
     var includeExisting=false
+    var templateTables:[String:String]?
     static func detect(_ paths:[String]=["/opt/homebrew/bin/lark-cli","/usr/local/bin/lark-cli",NSHomeDirectory()+"/.local/bin/lark-cli"])->String? {
         paths.first{FileManager.default.isExecutableFile(atPath:$0)}
     }

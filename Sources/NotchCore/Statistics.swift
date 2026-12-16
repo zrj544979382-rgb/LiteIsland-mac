@@ -1,20 +1,66 @@
 import Foundation
 
+enum HistorySpan:String,CaseIterable {
+    case day,week,month,quarter,year,all
+    var label:String {
+        switch self {
+        case .day:return "今日"
+        case .week:return "本周"
+        case .month:return "本月"
+        case .quarter:return "本季度"
+        case .year:return "本年"
+        case .all:return "全部"
+        }
+    }
+    func anchor(_ date:Date,_ offset:Int,_ zone:TimeZone)->Date? {
+        guard offset<=0,offset >= -10000 else{return nil}
+        var cal=Calendar(identifier:.gregorian)
+        cal.timeZone=zone
+        switch self {
+        case .all:return offset==0 ? date:nil
+        case .quarter:return cal.date(byAdding:.month,value:offset*3,to:date)
+        case .day:return cal.date(byAdding:.day,value:offset,to:date)
+        case .week:return cal.date(byAdding:.weekOfYear,value:offset,to:date)
+        case .month:return cal.date(byAdding:.month,value:offset,to:date)
+        case .year:return cal.date(byAdding:.year,value:offset,to:date)
+        }
+    }
+    func interval(_ date:Date,_ zone:TimeZone)->DateInterval? {
+        var cal=Calendar(identifier:.iso8601)
+        cal.timeZone=zone
+        switch self {
+        case .all:return DateInterval(start:.distantPast,end:.distantFuture)
+        case .quarter:
+            let month=cal.component(.month,from:date)
+            guard let first=cal.dateInterval(of:.month,for:date)?.start,
+                  let start=cal.date(byAdding:.month,value:-((month-1)%3),to:first),
+                  let end=cal.date(byAdding:.month,value:3,to:start) else{return nil}
+            return DateInterval(start:start,end:end)
+        case .day:return cal.dateInterval(of:.day,for:date)
+        case .week:return cal.dateInterval(of:.weekOfYear,for:date)
+        case .month:return cal.dateInterval(of:.month,for:date)
+        case .year:return cal.dateInterval(of:.year,for:date)
+        }
+    }
+}
+
 struct HistorySummary {
     struct Event:Identifiable {
         let id:String,taskID:String,action:String,time:Date,from:String,to:String
     }
     let interval:DateInterval,baseline:Date?,events:[Event]
+    var repeatDelays:Int {
+        Dictionary(grouping:events.filter{$0.action=="延期"},by:\.taskID).values.filter{$0.count>1}.count
+    }
     func count(_ action:String)->Int {events.filter{$0.action==action}.count}
     func unique(_ action:String)->Int {Set(events.filter{$0.action==action}.map(\.taskID)).count}
 
     static func read(_ db:Database,annual:Bool,anchor:Date,zone:TimeZone)throws->Self {
+        try read(db,span:annual ? .year:.week,anchor:anchor,zone:zone)
+    }
+    static func read(_ db:Database,span:HistorySpan,anchor:Date,zone:TimeZone)throws->Self {
         try db.check()
-        var calendar=Calendar(identifier:.gregorian)
-        calendar.timeZone=zone
-        calendar.firstWeekday=2
-        calendar.minimumDaysInFirstWeek=4
-        guard let period=calendar.dateInterval(of:annual ? .year:.weekOfYear,for:anchor) else{throw WorkspaceError.invalid("无法确定时间范围")}
+        guard let period=span.interval(anchor,zone) else{throw WorkspaceError.invalid("无法确定时间范围")}
         let first=try db.run("SELECT min(at) FROM events WHERE kind='baseline'").first?.first
         let baseline=first.flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
         let rows=try db.run("""

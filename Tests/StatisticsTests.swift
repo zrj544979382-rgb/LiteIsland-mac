@@ -34,6 +34,18 @@ import Foundation
         precondition(year.count("新增")==1 && year.count("完成")==2)
         precondition(previous.count("完成")==0 && previous.count("新增")==1)
         precondition(elsewhere.count("完成")==2 && elsewhere.count("新增")==1)
+        precondition(week.repeatDelays==0)
+        try event("rescheduled",6,"2027-01-02","2027-01-03")
+        let repeats=try HistorySummary.read(db,annual:false,anchor:stamp,zone:zone)
+        let q=try HistorySummary.read(db,span:.quarter,anchor:stamp,zone:zone)
+        let month=try HistorySummary.read(db,span:.month,anchor:stamp,zone:zone)
+        let today=try HistorySummary.read(db,span:.day,anchor:stamp,zone:zone)
+        let all=try HistorySummary.read(db,span:.all,anchor:stamp,zone:zone)
+        precondition(q.interval.start==stamp && DayKey.key(q.interval.end,timeZone:zone)=="2027-04-01")
+        precondition(month.interval.start==stamp && today.interval.duration==86400)
+        precondition(all.events.count==9 && today.unique("完成")==1 && today.count("新增")==0)
+        precondition(HistorySpan.quarter.anchor(stamp,-1,zone).map{DayKey.key($0,timeZone:zone)}=="2026-10-01")
+        precondition(repeats.repeatDelays==1)
         print("PASS empty, baseline, time zone, Monday and year cutoffs, reopen and repeat, moved earlier/later, unique UUID")
     }
 }

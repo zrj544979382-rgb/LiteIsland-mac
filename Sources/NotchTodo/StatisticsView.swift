@@ -7,27 +7,50 @@ struct StatisticsView:View {
     private func day(_ date:Date)->String {DayKey.key(date,timeZone:w.timeZone)}
     var body:some View {
         if w.reviewing,let summary=w.stats {
-            ReviewView(w:w,panel:panel,facts:ReviewConfig.facts(summary,tasks:w.data.items,zone:w.timeZone))
+            ReviewView(w:w,panel:panel,facts:ReviewConfig.facts(summary,tasks:w.data.items,zone:w.timeZone),summary:summary)
         } else { overview }
     }
+    private func totals(_ result:HistorySummary)->some View {
+        let interval=result.interval
+        let start=day(interval.start),end=day(interval.end)
+        let ids=Set(result.events.filter{$0.action=="完成"}.map(\.taskID))
+        let tasks=w.data.items.filter{ids.contains($0.id.uuidString)}
+        let ideas=w.island.ideas.filter{$0.created>=interval.start && $0.created<interval.end}.count
+        let kept=w.book.groups.compactMap{$0.firstDay}.filter{$0>=start && $0<end}.count
+        return HStack {
+            Text("完成项 · 当前优先级")
+            ForEach(Priority.allCases,id:\.rawValue){ level in
+                Text("P\(level.rawValue)  \(tasks.filter{$0.level==level}.count)").foregroundStyle(level.ink)
+            }
+            if tasks.count<ids.count {Text("未知 \(ids.count-tasks.count)")}
+            Spacer()
+            Text("灵感  \(ideas)     成果  \(kept)").help("灵感按收录时间，成果按首个来源的完成日，每份只计一次")
+        }.font(.system(size:13,weight:.medium)).uiAnchor("growth-counts",model:panel)
+    }
     private var overview:some View {
-        VStack(alignment:.leading,spacing:14){
-            HStack(spacing:12){
-                Button("按周"){w.openStats()}.uiAnchor("stats-week",model:panel)
-                    .foregroundStyle(w.annual ? Color.secondary:.blue)
-                Button("按年"){w.openStats(annual:true)}.uiAnchor("stats-year",model:panel)
-                    .foregroundStyle(w.annual ? Color.blue:.secondary)
-                Spacer()
-                Button {w.openStats(annual:w.annual,offset:w.offset-1)} label:{Image(systemName:"chevron.left").padding(6)}
-                    .uiAnchor("stats-prev",model:panel).accessibilityLabel("上一期")
-                if let result=w.stats {
-                    Text(w.annual ? String(day(result.interval.start).prefix(4))+" 年" : day(result.interval.start)+" – "+day(result.interval.end.addingTimeInterval(-1)))
-                        .monospacedDigit()
+        VStack(alignment:.leading,spacing:10){
+            HStack(spacing:8){
+                ForEach(HistorySpan.allCases,id:\.rawValue){span in
+                    Button {w.openStats(span:span)} label:{
+                        Text(span.label).frame(maxWidth:.infinity).frame(height:28)
+                            .background(w.span==span ? Color.white.opacity(0.8):.clear,in:Capsule())
+                            .contentShape(Rectangle())
+                    }.uiAnchor("stats-"+span.rawValue,model:panel)
                 }
-                Button {w.openStats(annual:w.annual,offset:w.offset+1)} label:{Image(systemName:"chevron.right").padding(6)}
-                    .disabled(w.offset>=0).uiAnchor("stats-next",model:panel).accessibilityLabel("下一期")
-                Button("回到当前"){w.openStats(annual:w.annual)}.uiAnchor("stats-now",model:panel)
-            }.buttonStyle(.plain).font(.system(size:14,weight:.medium))
+            }.buttonStyle(.plain)
+            if w.span != .all {
+                HStack {
+                    Button {w.openStats(span:w.span,offset:w.offset-1)} label:{Image(systemName:"chevron.left").padding(6)}
+                        .uiAnchor("stats-prev",model:panel).accessibilityLabel("上一期")
+                    if let result=w.stats {
+                        Text(day(result.interval.start)+" – "+day(result.interval.end.addingTimeInterval(-1))).monospacedDigit()
+                    }
+                    Button {w.openStats(span:w.span,offset:w.offset+1)} label:{Image(systemName:"chevron.right").padding(6)}
+                        .disabled(w.offset>=0).uiAnchor("stats-next",model:panel).accessibilityLabel("下一期")
+                    Spacer()
+                    Button("回到当前"){w.openStats(span:w.span)}.uiAnchor("stats-now",model:panel)
+                }.buttonStyle(.plain).font(.system(size:14,weight:.medium))
+            }
             if let result=w.stats {
                 HStack(spacing:10){
                     ForEach(Array(["新增","完成","延期","重开"].enumerated()),id:\.offset){index,action in
@@ -41,6 +64,7 @@ struct StatisticsView:View {
                             .background(tones[index].opacity(0.12),in:RoundedRectangle(cornerRadius:15))
                     }
                 }
+                totals(result)
                 HStack {
                     Text("任务记录  ·  \(result.events.count) 次变更").font(.headline)
                     Spacer()

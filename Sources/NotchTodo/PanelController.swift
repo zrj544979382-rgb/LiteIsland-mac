@@ -114,13 +114,13 @@ final class GlassPanel: NSPanel {
             let observer = NSWorkspace.shared.notificationCenter.addObserver(forName:name,object:nil,queue:.main) { [weak self] _ in
                 Task { @MainActor in
                     self?.updateScreen()
-                    if name == NSWorkspace.didWakeNotification {self?.workspace.rollDay()}
+                    if name == NSWorkspace.didWakeNotification {self?.workspace.refreshDailyWork()}
                 }
             }
             workspaceObservers.append(observer)
         }
         createMenu();registerHotKey();refresh()
-        if !selfTesting {workspace.rollDay();lastDay=DayKey.key(workspace.now(),timeZone:workspace.timeZone)}
+        if !selfTesting {workspace.refreshDailyWork();lastDay=DayKey.key(workspace.now(),timeZone:workspace.timeZone)}
         if !selfTesting {
             pollTimer=Timer.scheduledTimer(withTimeInterval:1.0/12.0,repeats:true){[weak self] _ in
                 Task { @MainActor in self?.pollPointer() }
@@ -135,7 +135,6 @@ final class GlassPanel: NSPanel {
         let previous=machine.state
         if (event == .dismiss || event == .toggle && previous == .expanded),!workspace.flushPendingInput(){return}
         if event == .click && previous != .expanded{workspace.selectSection(.tasks);if workspace.data.edit==nil && !workspace.data.draft.open {workspace.selectRange(.today)}}
-        if event == .click && previous != .expanded && workspace.unread {workspace.openDaily()}
         machine.send(event)
         guard previous != machine.state else{return}
         if machine.state != .expanded {workspace.page=nil;model.reorder.cancel();workspace.searching=false}
@@ -163,7 +162,7 @@ final class GlassPanel: NSPanel {
             let day=DayKey.key(now,timeZone:.autoupdatingCurrent)
             let hour=Calendar.autoupdatingCurrent.component(.hour,from:now)
             if day != lastDay || hour != lastHour {
-                if !selfTesting && day != lastDay {workspace.rollDay()}
+                if !selfTesting && day != lastDay {workspace.refreshDailyWork()}
                 lastDay=day
                 lastHour=hour
                 workspace.objectWillChange.send()
@@ -256,7 +255,7 @@ final class GlassPanel: NSPanel {
         if canMove, pinnedID == nil, let target = screenProvider().first(where: { DisplayDwell.onScreen(point,in:$0.frame) }) {
             relocate(target)
         }
-        send(.toggle)
+        send(machine.state == .expanded ? .toggle:.click)
     }
 
     private func cancelDrag() {
@@ -356,6 +355,7 @@ final class GlassPanel: NSPanel {
         panel.makeKeyAndOrderFront(nil)
     }
     func registerHotKey(){
+        if Bundle.main.bundleIdentifier=="local.liteisland.GrowthAcceptance" {return}
         var type=EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
         let handlerStatus=InstallEventHandler(GetApplicationEventTarget(),{_,event,ref in
             guard let ref else{return OSStatus(eventNotHandledErr)}

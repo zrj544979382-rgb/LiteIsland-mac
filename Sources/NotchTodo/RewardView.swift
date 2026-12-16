@@ -7,7 +7,7 @@ struct RewardPreferences: Codable {
     var choice: SceneChoice = .automatic
     var photo: Data?
 
-    static func imported(_ url: URL) throws -> Data {
+    static func imported(_ url: URL,badge:Bool=false) throws -> Data {
         let limit = 10 * 1024 * 1024
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         guard url.isFileURL, values.isRegularFile == true, (values.fileSize ?? Int.max) <= limit else {
@@ -27,11 +27,11 @@ struct RewardPreferences: Codable {
               width>0, height>0, width <= 40_000_000 / height else {
             throw WorkspaceError.invalid("仅支持有效的静态 PNG 或 JPEG，最多 4000 万像素")
         }
-        let options: [CFString:Any] = [kCGImageSourceThumbnailMaxPixelSize:1200,
+        let options: [CFString:Any] = [kCGImageSourceThumbnailMaxPixelSize:badge ? 288:1200,
             kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source,0,options as CFDictionary),
               CGImageSourceGetStatusAtIndex(source,0) == .statusComplete,
-              let png = NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:]) else {
+              let png = NSBitmapImageRep(cgImage:image).representation(using:badge ? .jpeg:.png,properties:badge ? [.compressionFactor:0.8]:[:]) else {
             throw WorkspaceError.invalid("图片不完整，请重新选择")
         }
         return png

@@ -4,7 +4,11 @@ import SwiftUI
 @MainActor final class WorkspaceModel:ObservableObject {
     @Published var page: IslandPage?
     @Published var islandMessage = ""
+    @Published var diary=DiaryPrefs()
+    @Published var diaryError=""
+    @Published var diaryScene=DiaryScene.sky
     @Published var reportDay=""
+    @Published var awardDay=""
     @Published var readyDay=""
     @Published var recognitionMessage=""
     var recognitionJob:Task<Void,Never>?
@@ -16,6 +20,23 @@ import SwiftUI
     var tagging=Set<UUID>()
     var tagEpoch = UUID()
     var island: Island { data.island ?? Island() }
+    func typeLine(_ day:String,_ text:String) {
+        guard DayKey.valid(day) else{return}
+        change { data in
+            var island=data.island ?? Island()
+            var book=island.daily ?? DailyBook()
+            if book.lines==nil {book.lines=[:]}
+            book.lines?[day]=text.isEmpty ? nil:text
+            island.daily=book
+            data.island=island
+        }
+    }
+    func editAward(_ id:UUID,_ field:WritableKeyPath<Keepsake,String?>,_ value:String) {
+        updateBook { book in
+            guard let i=book.groups.firstIndex(where:{$0.id==id}) else{return}
+            book.groups[i][keyPath:field]=value
+        }
+    }
     func typePurpose(_ id:UUID,_ value:String) {
         change { data in
             guard let i=data.island?.daily?.groups.firstIndex(where:{$0.id==id}) else{return}
@@ -91,18 +112,17 @@ import SwiftUI
     }
     @Published private(set) var stats:HistorySummary?
     private(set) var statTitles=[String:String]()
-    private(set) var annual=false,offset=0
-    func openStats(annual:Bool=false,offset:Int=0) {
+    private(set) var span=HistorySpan.week,offset=0
+    var annual:Bool {span == .year}
+    func openStats(span:HistorySpan = .week,offset:Int=0) {
         guard flushPendingInput(),let repository else{return}
-        var calendar=Calendar(identifier:.gregorian)
-        calendar.timeZone=timeZone
-        guard offset<=0,let date=calendar.date(byAdding:annual ? .year:.weekOfYear,value:offset,to:now()) else{return}
+        guard let date=span.anchor(now(),offset,timeZone) else{return}
         page=nil
         reviewing=false
-        self.annual=annual
+        self.span=span
         self.offset=offset
         statTitles=Dictionary(uniqueKeysWithValues:data.items.map{($0.id.uuidString,$0.title)})
-        stats=try? HistorySummary.read(Database(repository.fileURL,readOnly:true),annual:annual,anchor:date,zone:timeZone)
+        stats=try? HistorySummary.read(Database(repository.fileURL,readOnly:true),span:span,anchor:date,zone:timeZone)
         searching=false
         showingStats=true
     }
@@ -183,8 +203,10 @@ import SwiftUI
     }
     func saveSync(_ draft:SyncSettings)throws {
         guard !readOnly,let repository else{throw WorkspaceError.closed}
+        guard draft.table != island.awardSync?.milestones, ![island.ideaSync,island.awardSync].contains(where:{$0?.target.table==draft.table}) else{throw WorkspaceError.invalid("任务表不能与灵感或成果表相同")}
         try draft.save(Database(repository.fileURL))
         syncSettings=draft
+        scheduleDelivery()
     }
     @Published private(set) var rewards = RewardPreferences()
     @Published private(set) var rewardError=""
@@ -265,6 +287,8 @@ import SwiftUI
         self.cliPath=cliPath
         updates=UpdatesModel(directory:directory)
         self.directory=directory
+        do {diary=try DiaryPrefs.load(directory)}
+        catch {diaryError="画面偏好读取失败，暂用默认主题，原文件已保留"}
         if let bytes=try? Data(contentsOf:directory.appendingPathComponent("review.json")),
            let saved=try? JSONDecoder().decode(ReviewConfig.self,from:bytes){reviewConfig=saved}
         do{let repo=try LocalRepository(directory:directory);repository=repo;try loadWorkspace(repo)

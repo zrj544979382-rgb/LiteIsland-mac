@@ -33,6 +33,7 @@ final class LocalRepository {
         try data.validate();return data
     }
     private let fm=FileManager.default
+    private var growthActive=false
     private var lastSnapshot=""
     private var marker:URL {directory.appendingPathComponent("sqlite.active")}
     private func initialize()throws {
@@ -79,6 +80,7 @@ final class LocalRepository {
         let db=try Database(fileURL)
         guard try db.run("PRAGMA quick_check")==[["ok"]] else{throw WorkspaceError.storage("数据库损坏")}
         let data=try Self.read(db)
+        growthActive=data.schemaVersion==2
         if !fm.fileExists(atPath:marker.path){try Data().write(to:marker,options:.withoutOverwriting)}
         try snapshot(db)
         return data
@@ -108,10 +110,25 @@ final class LocalRepository {
         if lastSnapshot.isEmpty {_ = try load()}
         let db=try Database(fileURL)
         try snapshot(db)
+        var next=data
+        if growthActive {next.schemaVersion=2}
+        else if let book=data.island?.daily,data.island?.awardSync?.milestones != nil || book.seats != nil || book.groups.contains(where:{$0.maintained}) || data.schemaVersion==2 {
+            let current=try Self.read(db)
+            if current.schemaVersion==1 {
+                let url=directory.appendingPathComponent("before-growth-"+UUID().uuidString+".sqlite")
+                guard let parent=realpath(directory.path,nil) else{throw WorkspaceError.storage("备份路径无效")}
+                defer{free(parent)}
+                try db.run("VACUUM INTO ?",[String(cString:parent)+"/"+url.lastPathComponent])
+                try fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path)
+                guard try Self.read(Database(url))==current else{throw WorkspaceError.storage("成果升级备份不一致")}
+            }
+            next.schemaVersion=2
+        }
         try db.transaction {
             try db.check()
-            try write(data,to:db,baseline:false)
+            try write(next,to:db,baseline:false)
         }
+        growthActive=next.schemaVersion==2
     }
     private func write(_ data:WorkspaceData,to db:Database,baseline:Bool)throws {
         let encoder=JSONEncoder()

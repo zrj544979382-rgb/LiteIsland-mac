@@ -193,7 +193,15 @@ struct PanelView: View {
                     .id(rows.first?.id)
                 }
             }
-            HStack {Spacer();Button {model.send(.click)} label:{Label("展开全部",systemImage:"chevron.down").font(.system(size:14,weight:.medium))}.buttonStyle(.plain).foregroundStyle(.blue).accessibilityIdentifier("expand-all").uiAnchor("expand-all",model:model);Spacer()}.padding(.bottom,14)
+            HStack {
+                Spacer()
+                if workspace.unread {
+                    Button {model.send(.click);workspace.openDaily()} label:{
+                        Label("读日记",systemImage:"book.closed").padding(.horizontal,9).frame(height:26)
+                            .background(.white.opacity(0.7),in:Capsule()).overlay(DailyGlow().allowsHitTesting(false))
+                    }.buttonStyle(.plain).uiAnchor("preview-diary",model:model)
+                }
+                Button {model.send(.click)} label:{Label("展开全部",systemImage:"chevron.down").font(.system(size:14,weight:.medium))}.buttonStyle(.plain).foregroundStyle(.blue).accessibilityIdentifier("expand-all").uiAnchor("expand-all",model:model);Spacer()}.padding(.bottom,14)
         }
     }
     private func navigationTab(_ title:String,_ id:String,_ selected:Bool,
@@ -233,15 +241,14 @@ struct PanelView: View {
                         workspace.page=nil;workspace.showingSync=false;workspace.showingUpdates=true
                     }
                 } else {
-                    ForEach(WorkspaceSection.allCases,id:\.rawValue){section in
-                        navigationTab(section.label,"tab-"+section.label,
-                                      workspace.page == nil && !workspace.showingStats && workspace.data.selectedSection == section) {
-                            workspace.selectSection(section)
-                        }
-                    }
-                    navigationTab("灵感","ideas",workspace.page == .ideas) {workspace.openPage(.ideas)}
-                    navigationTab("成果","daily",workspace.page == .daily,unread:workspace.unread) {workspace.openDaily()}
+                    let regular=workspace.page == nil && !workspace.showingStats
+                    navigationTab("待我处理","tab-待我处理",regular && workspace.data.selectedSection == .tasks){workspace.selectSection(.tasks)}
+                    navigationTab("灵感","ideas",workspace.page == .ideas || (regular && workspace.data.selectedSection == .notes)) {workspace.openPage(.ideas)}
+                    navigationTab("日记","daily",workspace.page == .daily,unread:workspace.unread) {workspace.openDaily()}
+                    let candidate=workspace.pendingAwardDay
+                    navigationTab("成果","awards",workspace.page == .awards,unread:candidate != nil){workspace.openAwards(candidate)}
                     navigationTab("统计","stats",workspace.showingStats) {workspace.openStats()}
+                    navigationTab("剪贴板","tab-剪贴板",regular && workspace.data.selectedSection == .clipboard){workspace.selectSection(.clipboard)}
                 }
                 Spacer()
                 Button {workspace.toggleSettings()} label:{SettingsEntry(open:workspace.settingsOpen,updates:workspace.updates)}
@@ -249,7 +256,7 @@ struct PanelView: View {
                 Button {model.send(.dismiss)} label:{Label("收起",systemImage:"chevron.up").font(.system(size:13))}.buttonStyle(.plain).accessibilityIdentifier("collapse").uiAnchor("collapse",model:model)
             }
             Divider()
-            if workspace.page == .daily {DailyView(w:workspace,panel:model)}
+            if workspace.page == .daily || workspace.page == .awards {DailyView(w:workspace,panel:model).id(workspace.page)}
             else if workspace.page == .ideas {IdeaView(w:workspace,panel:model)}
             else if workspace.page == .preferences {IslandSettings(w:workspace,panel:model)}
             else if workspace.settingsOpen {
@@ -269,7 +276,7 @@ struct PanelView: View {
             }
             if !workspace.error.isEmpty {HStack(alignment:.top){Text(workspace.error).font(.system(size:12)).foregroundStyle(.red).lineLimit(3).frame(maxWidth:.infinity,alignment:.leading);Button(workspace.readOnly ? "重新读取":(workspace.dirty ? "重试保存":"知道了")){if workspace.readOnly{workspace.reload()}else if workspace.dirty{_ = workspace.flush()}else{workspace.clearMessage()}}.buttonStyle(.plain).font(.system(size:12)).uiAnchor("retry-save",model:model)}}
             if !model.notice.isEmpty {Text(model.notice).font(.system(size:12)).foregroundStyle(.red).accessibilityIdentifier("notice")}
-            HStack {Text(workspace.showingStats ? "仅本机统计" : workspace.data.selectedSection == .clipboard && !workspace.settingsOpen ? "仅保存在本机" : workspace.readOnly ? "只读 · 原文件保留":(workspace.dirty ? "未保存 · 输入仍在":(!workspace.error.isEmpty ? "本次操作未完成":"已保存到本机 · 不代办外部事项")));Spacer();Text(Bundle.main.bundleIdentifier=="local.liteisland.P28Preview" ? "独立预览 · ⌃⌥I":"⌃⌥ Space")}.font(.system(size:11)).foregroundStyle(.secondary).padding(.bottom,18)
+            HStack {Text(workspace.showingStats ? "仅本机统计" : workspace.data.selectedSection == .clipboard && !workspace.settingsOpen ? "仅保存在本机" : workspace.readOnly ? "只读 · 原文件保留":(workspace.dirty ? "未保存 · 输入仍在":(!workspace.error.isEmpty ? "本次操作未完成":"已保存到本机 · 不代办外部事项")));Spacer();Text(Bundle.main.bundleIdentifier=="local.liteisland.GrowthAcceptance" ? "独立验收 · 示例数据":Bundle.main.bundleIdentifier=="local.liteisland.P28Preview" ? "独立预览 · ⌃⌥I":"⌃⌥ Space")}.font(.system(size:11)).foregroundStyle(.secondary).padding(.bottom,18)
         }
     }
 }

@@ -33,3 +33,13 @@ swiftc -swift-version 5 -parse-as-library "$TASK_APP_ROOT"/Sources/NotchCore/*.s
 swiftc -swift-version 5 -parse-as-library "$TASK_APP_ROOT"/Sources/NotchCore/*.swift "$TASK_APP_ROOT/Tests/AutomationTests.swift" -o "$TASK_APP_ROOT/.build/automation-tests"
 "$TASK_APP_ROOT/.build/automation-tests"
 python3 "$TASK_APP_ROOT/Tests/restore_privacy_test.py"
+swiftc -swift-version 5 -parse-as-library "$TASK_APP_ROOT/Sources/NotchCore/Diary.swift" "$TASK_APP_ROOT/Tests/DiaryTests.swift" -o "$TASK_APP_ROOT/.build/diary-tests"
+"$TASK_APP_ROOT/.build/diary-tests"
+swiftc -swift-version 5 -parse-as-library "$TASK_APP_ROOT"/Sources/NotchCore/*.swift "$TASK_APP_ROOT/Tests/TemplateTests.swift" -o "$TASK_APP_ROOT/.build/template-tests"
+"$TASK_APP_ROOT/.build/template-tests"
+
+swiftc -whole-module-optimization -swift-version 5 -parse-as-library "$TASK_APP_ROOT"/Sources/NotchCore/*.swift "$TASK_APP_ROOT/Tests/GrowthTests.swift" -o "$TASK_APP_ROOT/.build/growth-tests"
+"$TASK_APP_ROOT/.build/growth-tests"
+
+swiftc -whole-module-optimization -swift-version 5 -parse-as-library "$TASK_APP_ROOT"/Sources/NotchCore/*.swift "$TASK_APP_ROOT/Tests/AwardSyncTests.swift" -o "$TASK_APP_ROOT/.build/award-sync-tests"
+"$TASK_APP_ROOT/.build/award-sync-tests"

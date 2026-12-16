@@ -9,9 +9,36 @@ struct Keepsake: Codable, Equatable, Identifiable {
     }
     let id:UUID
     var sources:[Source]
+    enum Grade:String,Codable,CaseIterable {case S,A,B}
+    struct Event:Codable,Equatable,Identifiable {
+        let id:UUID
+        let title:String
+        let day:String
+        let before:Grade?
+        let after:Grade?
+    }
+    var art:Int?
+    var photo:Data?
+    var achieved:String?
+    var grade:Grade?
+    var events:[Event]?
+    var tags:[String]?
+    var firstDay:String? {achieved ?? sources.first?.day}
+    var maintained:Bool {art != nil || photo != nil || sources.isEmpty || achieved != nil || grade != nil || events != nil || tags != nil}
     var purpose=""
+    var name:String?, project:String?, link:String?
+    var classification:String?
+    var category:String {classification ?? Idea.classify(displayName).first ?? "随想"}
+    var displayName:String {name.flatMap{$0.isEmpty ? nil:$0} ?? sources.first?.title ?? "成果"}
 }
 struct DailyBook:Codable,Equatable {
+    struct Page:Codable,Equatable {
+        let count:Int, high:Int, weekly:Int, names:String, scene:DiaryScene
+        var greeting:String
+    }
+    var archive:[String:Page]?
+    var lines:[String:String]?
+    var seats:[UUID?]?
     var groups=[Keepsake]()
     var tone=Tone.warm
     var provider:ReviewConfig?
@@ -39,8 +66,14 @@ struct DailyBook:Codable,Equatable {
         } else { groups.insert(Keepsake(id:UUID(),sources:[source]),at:0) }
     }
     mutating func undo(_ id:UUID) {
-        for i in groups.indices { groups[i].sources.removeAll{$0.id==id} }
-        groups.removeAll{$0.sources.isEmpty}
+        guard let i=groups.firstIndex(where:{$0.sources.contains{$0.id==id}}) else{return}
+        var g=groups[i]
+        if (g.maintained || g.name != nil || !g.purpose.isEmpty || g.project != nil || g.link != nil || g.classification != nil) {
+            g.name=g.displayName
+            g.achieved=g.firstDay
+        }
+        g.sources.removeAll{$0.id==id}
+        if g.sources.isEmpty && g.achieved==nil {groups.remove(at:i);seats=seats?.map{$0==g.id ? nil:$0}} else {groups[i]=g}
     }
     func count(_ day:String)->Int {
         groups.filter{$0.sources.contains(where:{$0.day==day})}.count

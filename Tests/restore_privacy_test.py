@@ -4,7 +4,7 @@ from pathlib import Path
 with tempfile.TemporaryDirectory() as folder:
     root = Path(folder)
     src = root / "workspace.sqlite"
-    island = {"ideas":["keep"], "draft":"keep","ideaSync":{"pending":["private"]},
+    island = {"ideas":["keep"], "draft":"keep","ideaSync":{"pending":["private"]},"awardSync":{"pending":["private"]},
               "tagsProvider":{}, "daily":{"groups":["keep"],"provider":{},"recognizer":{}}}
     with sqlite3.connect(src) as db:
         db.executescript("PRAGMA user_version=1; CREATE TABLE workspace(slot INTEGER,payload TEXT); CREATE TABLE tasks(id TEXT);")

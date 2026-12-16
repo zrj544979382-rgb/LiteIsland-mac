@@ -15,6 +15,25 @@ struct Idea: Codable, Equatable, Identifiable {
 
 struct Island: Codable, Equatable {
     var ideaSync:IdeaQueue?
+    var awardSync:IdeaQueue?
+    mutating func replaceBook(_ next:DailyBook,now:Date) {
+        defer {daily=next}
+        guard var queue=awardSync,daily?.groups != next.groups else{return}
+        if queue.milestones != nil {
+            queue.stage(from:daily ?? DailyBook(),to:next,now:now)
+            awardSync=queue
+            return
+        }
+        let first=Dictionary(uniqueKeysWithValues:next.groups.map{($0.id,$0.sources.first?.id)})
+        let old=Set(daily?.groups.map(\.id) ?? [])
+        queue.pending.removeAll{first[$0.id] != $0.award?.source}
+        for group in next.groups where !old.contains(group.id) {
+            guard let source=group.sources.first else{continue}
+            queue.pending.append(.init(id:group.id,next:now.addingTimeInterval(3),
+                award:.init(source:source.id,title:group.displayName,category:group.category,day:source.day)))
+        }
+        awardSync=queue
+    }
     var daily: DailyBook?
     var draft = ""
     var ideas = [Idea]()

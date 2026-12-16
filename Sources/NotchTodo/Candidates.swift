@@ -62,13 +62,13 @@ struct CandidateStatus: View {
         HStack {
             if w.book.recognizer==nil {
                 Text("只收录真正有用的交付。撤销收录不会重开任务。")
-            } else if let result=w.validSuggestions(w.reportDay) {
+            } else if let result=w.validSuggestions(w.awardDay) {
                 let count=result.selected.filter{w.book.parent($0.id)==nil}.count
                 Text(count==0 ? "暂无待确认建议，仍可手动收录":"AI 建议 · "+String(count)+" 项待确认，只有点击收录才会保存")
             } else {
                 Text(w.recognitionMessage)
                 Spacer()
-                Button("重新识别"){w.recognize(w.reportDay)}.foregroundStyle(.blue)
+                Button("重新识别"){w.recognize(w.awardDay)}.foregroundStyle(.blue)
             }
         }.font(.caption).foregroundStyle(.secondary)
     }
